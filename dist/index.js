@@ -68,7 +68,9 @@ var require_messages = __commonJS({
       "disconnect",
       "runScriptContent",
       "runScriptContentChunk",
+      "runScriptFile",
       "stopScript",
+      "getScriptStatus",
       "requestKeyframe",
       "getImage",
       "getScreenSize",
@@ -105,7 +107,10 @@ var require_messages = __commonJS({
       "aiStop",
       "aiAttach",
       "aiRunGuide",
-      "aiGuideStop"
+      "aiGuideStop",
+      "otaCheck",
+      "otaApplyNow",
+      "shell"
     ];
     exports.REQUEST_TO_RESPONSE = {
       ping: "pong",
@@ -132,7 +137,12 @@ var require_messages = __commonJS({
       aiEnvStatus: "aiEnvStatusResponse",
       aiList: "aiListResponse",
       aiStart: "aiStarted",
-      aiRunGuide: "aiGuideProgress"
+      aiRunGuide: "aiGuideProgress",
+      otaCheck: "otaCheckResponse",
+      otaApplyNow: "otaApplyNowResponse",
+      shell: "shellResponse",
+      runScriptFile: "scriptStatus",
+      getScriptStatus: "scriptStatus"
     };
   }
 });
@@ -280,7 +290,8 @@ var require_batch = __commonJS({
       "aiRunGuide",
       "aiGuideStop",
       "vinputConnect",
-      "vinputDisconnect"
+      "vinputDisconnect",
+      "shell"
     ]);
   }
 });
@@ -8209,11 +8220,13 @@ var require_client = __commonJS({
       };
     })();
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.DeviceClient = void 0;
+    exports.ShellNoReplyError = exports.SHELL_REPLY_GRACE_MS = exports.SHELL_MAX_TIMEOUT_SEC = exports.SHELL_DEFAULT_TIMEOUT_SEC = exports.DeviceClient = void 0;
+    exports.decodeShellResult = decodeShellResult;
     var werift_1 = __require("werift");
     var net = __importStar(__require("node:net"));
     var readline = __importStar(__require("node:readline"));
     var device_protocol_1 = require_dist();
+    var node_crypto_1 = __require("node:crypto");
     var emitter_1 = require_emitter();
     var protocol_1 = require_protocol();
     var aggregator_1 = require_aggregator();
@@ -8229,8 +8242,8 @@ var require_client = __commonJS({
     var FILE_CHUNK_BYTES = 32 * 1024;
     var DEFAULT_SCREEN_WIDTH = 360;
     var DEFAULT_SCREEN_HEIGHT = 640;
-    var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-    var SCREEN_NEUTRAL_TYPES = /* @__PURE__ */ new Set(["ping", "getImage", "getScreenSize", "getVersion", "getSystemStats", "getScreenColor"]);
+    var sleep2 = (ms) => new Promise((r) => setTimeout(r, ms));
+    var SCREEN_NEUTRAL_TYPES = /* @__PURE__ */ new Set(["ping", "getImage", "getScreenSize", "getVersion", "getSystemStats", "getScreenColor", "getScriptStatus"]);
     function chunkByUtf8Bytes(content, maxBytes) {
       const chunks = [];
       let current = "";
@@ -8502,7 +8515,7 @@ var require_client = __commonJS({
         }
         if (this.aggregator)
           this.aggregator.flushPending();
-        await sleep(DISCONNECT_GRACE_MS);
+        await sleep2(DISCONNECT_GRACE_MS);
         if (this.dc && this.dc.readyState === "open") {
           try {
             this.dc.send(JSON.stringify({ type: "disconnect" }));
@@ -8577,7 +8590,7 @@ var require_client = __commonJS({
               chunk: chunks[i]
             });
             if (i < totalChunks - 1)
-              await sleep(SCRIPT_CHUNK_DELAY_MS);
+              await sleep2(SCRIPT_CHUNK_DELAY_MS);
           }
         }
         return true;
@@ -8840,7 +8853,7 @@ var require_client = __commonJS({
         tap: async (x, y, holdMs = 0, pointerId = 0) => {
           this.directSend(this.touchMessage(0, x, y, pointerId));
           if (holdMs > 0)
-            await sleep(holdMs);
+            await sleep2(holdMs);
           this.directSend(this.touchMessage(1, x, y, pointerId));
         },
         down: (x, y, pointerId = 0) => this.directSend(this.touchMessage(0, x, y, pointerId)),
@@ -8867,7 +8880,7 @@ var require_client = __commonJS({
         tapNorm: async (nx, ny, holdMs = 0, pointerId = 0) => {
           this.directSend(this.normTouchMessage(0, nx, ny, pointerId));
           if (holdMs > 0)
-            await sleep(holdMs);
+            await sleep2(holdMs);
           this.directSend(this.normTouchMessage(1, nx, ny, pointerId));
         },
         /** normalized 版 swipe。插值仍由 go-service 本地做（同 pixel 版）。 */
@@ -8885,7 +8898,7 @@ var require_client = __commonJS({
         longPress: (x, y, holdMs = 1e3, pointerId = 0) => this.touch.tap(x, y, holdMs, pointerId),
         key: async (keycode, holdMs = 50) => {
           this.directSend({ type: "keycode", data: { action: 0, keycode, repeat: 0, metaState: 0 } });
-          await sleep(holdMs);
+          await sleep2(holdMs);
           this.directSend({ type: "keycode", data: { action: 1, keycode, repeat: 0, metaState: 0 } });
         },
         text: (text) => this.directSend({ type: "text", data: { text } }),
@@ -9017,25 +9030,87 @@ var require_client = __commonJS({
           }
         }
       };
+      /**
+       * 網站管理者專屬：在容器內以 root 跑 `sh -c command`（等同 adb shell）。
+       *
+       * 裝置只對後端簽了 adminGrant 的連線放行；不是網站管理者、或 go-service 還沒有
+       * shell 指令時，訊息會被默默丟掉，這裡在 timeout + SHELL_REPLY_GRACE_MS 後以
+       * ShellNoReplyError reject。用 requestId 對回覆，所以可以同時跑好幾個。
+       */
+      shell = {
+        exec: (command, opts = {}) => {
+          const requestId = (0, node_crypto_1.randomUUID)();
+          const timeoutSec = Math.min(exports.SHELL_MAX_TIMEOUT_SEC, Math.max(1, Math.round(opts.timeoutSec ?? exports.SHELL_DEFAULT_TIMEOUT_SEC)));
+          return new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              sub.dispose();
+              reject(new ShellNoReplyError2());
+            }, timeoutSec * 1e3 + exports.SHELL_REPLY_GRACE_MS);
+            const sub = this.onMessage((msg) => {
+              if (msg?.type !== "shellResponse" || msg.requestId !== requestId)
+                return;
+              clearTimeout(timer);
+              sub.dispose();
+              if (msg.error || !msg.data) {
+                reject(new Error(msg.error || "shell returned no data"));
+                return;
+              }
+              resolve(decodeShellResult(msg.data));
+            });
+            this.sendControlMessage("shell", { requestId, command, timeoutSec });
+          });
+        }
+      };
       script = {
-        runContent: (content) => {
+        /** 直接執行腳本內容。name 是顯示用名稱（scriptRunning／scriptStatus 會帶回來）。 */
+        runContent: (content, name) => {
           if (Buffer.byteLength(content, "utf8") <= SCRIPT_CHUNK_SIZE) {
-            this.sendControlMessage("runScriptContent", { content });
+            this.sendControlMessage("runScriptContent", name ? { content, name } : { content });
             return;
           }
           const chunks = chunkByUtf8Bytes(content, SCRIPT_CHUNK_SIZE);
           const total = chunks.length;
-          chunks.forEach((chunk, index) => this.sendControlMessage("runScriptContentChunk", { index, total, chunk }));
+          chunks.forEach((chunk, index) => this.sendControlMessage("runScriptContentChunk", index === 0 && name ? { index, total, chunk, name } : { index, total, chunk }));
         },
+        /** 讀「本機」（跑 client 的這台電腦）上的檔案，以內容執行。 */
         runFile: async (path2) => {
           const fs = await Promise.resolve().then(() => __importStar(__require("node:fs/promises")));
           const content = await fs.readFile(path2, "utf8");
           this.script.runContent(content);
         },
+        /**
+         * 執行「裝置上」的 .js（例如 /sdcard/Scripts/foo.js；docs/scripts.md §2.2）。
+         * 回開始執行後的 scriptStatus；檔案不存在／不是 .js 時 reject（裝置回 top-level error）。
+         * 舊韌體不認得 runScriptFile，會 timeout。
+         */
+        runDeviceFile: (path2, timeoutMs) => this.protocol.requestOnce("runScriptFile", "scriptStatus", { path: path2 }, timeoutMs),
+        /** 查腳本狀態：是否在跑、名稱、結束原因、最近 200 行 log。舊韌體會 timeout。 */
+        status: (timeoutMs) => this.protocol.requestOnce("getScriptStatus", "scriptStatus", void 0, timeoutMs),
         stop: () => this.sendControlMessage("stopScript")
       };
     };
     exports.DeviceClient = DeviceClient2;
+    exports.SHELL_DEFAULT_TIMEOUT_SEC = 30;
+    exports.SHELL_MAX_TIMEOUT_SEC = 300;
+    exports.SHELL_REPLY_GRACE_MS = 15e3;
+    var ShellNoReplyError2 = class extends Error {
+      constructor() {
+        super("The device did not answer the shell command. Either this connection is not a site admin's (reconnect after signing in as an admin) or the device's go-service is too old to support shell.");
+        this.name = "ShellNoReplyError";
+      }
+    };
+    exports.ShellNoReplyError = ShellNoReplyError2;
+    function decodeShellResult(d) {
+      return {
+        exitCode: Number(d.exitCode ?? -1),
+        stdout: Buffer.from(d.stdout ?? "", "base64").toString("utf8"),
+        stderr: Buffer.from(d.stderr ?? "", "base64").toString("utf8"),
+        stdoutTruncated: d.stdoutTruncated === true,
+        stderrTruncated: d.stderrTruncated === true,
+        timedOut: d.timedOut === true,
+        durationMs: Number(d.durationMs ?? 0)
+      };
+    }
   }
 });
 
@@ -9147,9 +9222,9 @@ var require_image_data = __commonJS({
   }
 });
 
-// cwasm-webp:/home/coder/go/src/github.com/onepiece-king/phoneoncloud/node_modules/@cwasm/webp/index.js
+// cwasm-webp:/home/coder/offwork/phoneoncloud/node_modules/@cwasm/webp/index.js
 var require_webp = __commonJS({
-  "cwasm-webp:/home/coder/go/src/github.com/onepiece-king/phoneoncloud/node_modules/@cwasm/webp/index.js"(exports) {
+  "cwasm-webp:/home/coder/offwork/phoneoncloud/node_modules/@cwasm/webp/index.js"(exports) {
     var fs = __require("fs");
     var path2 = __require("path");
     var ImageData = require_image_data();
@@ -17422,6 +17497,7 @@ import { join } from "node:path";
 
 // src/config.ts
 var import_device_protocol = __toESM(require_dist(), 1);
+import { existsSync } from "node:fs";
 var MCP_DEFAULT_ENV = "prod";
 var DEFAULT_API_BASE = import_device_protocol.ENV_PROFILES[MCP_DEFAULT_ENV].backendBaseUrl;
 var DEFAULT_IDLE_TIMEOUT_MS = 30 * 60 * 1e3;
@@ -17429,6 +17505,23 @@ var DEFAULT_LOG_BUFFER_SIZE = 500;
 var DEFAULT_SCREENSHOT_MAX_EDGE = 0;
 var DEFAULT_SCREENSHOT_FORMAT = "webp";
 var DEFAULT_INSPECTOR_PORT = 7333;
+var DEVICE_SOCKET = "/data/poc/mcp.sock";
+var DEVICE_MARKERS = ["/data/poc", "/etc/poc-ai-rootfs-version"];
+function isOnDevice(markers = DEVICE_MARKERS) {
+  return markers.some((p) => existsSync(p));
+}
+function refusesOnDeviceLogin(argv, onDevice) {
+  if (!onDevice) return false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (arg.startsWith("--")) {
+      if (!arg.includes("=") && argv[i + 1] !== void 0 && !argv[i + 1].startsWith("--")) i++;
+    } else if (arg === "login") {
+      return true;
+    }
+  }
+  return false;
+}
 var ConfigError = class extends Error {
 };
 function envName(env = process.env) {
@@ -17476,18 +17569,19 @@ function intOr(value, fallback) {
   if (!Number.isFinite(n) || n < 0) return fallback;
   return Math.floor(n);
 }
-function loadConfig(argv = process.argv.slice(2), env = process.env) {
+function loadConfig(argv = process.argv.slice(2), env = process.env, onDevice = isOnDevice()) {
   const flags = parseFlags(argv);
   const pocEnvName = envName(env);
   const pocEnv = import_device_protocol.ENV_PROFILES[pocEnvName];
-  const localSocket = (flags.get("local-socket") ?? env.POC_MCP_LOCAL_SOCKET ?? "").trim() || null;
-  const token = (flags.get("token") ?? env.POC_MCP_TOKEN ?? "").trim();
-  if (token && localSocket) {
+  const localSocket = onDevice ? DEVICE_SOCKET : (flags.get("local-socket") ?? env.POC_MCP_LOCAL_SOCKET ?? "").trim() || null;
+  const givenToken = (flags.get("token") ?? env.POC_MCP_TOKEN ?? "").trim();
+  const token = onDevice ? "" : givenToken;
+  if (givenToken && localSocket) {
     process.stderr.write(
       "[phoneoncloud-mcp] --local-socket set; ignoring --token / WebRTC signaling\n"
     );
   }
-  const deviceId = (flags.get("device") ?? flags.get("device-id") ?? env.POC_MCP_DEVICE_ID ?? "").trim();
+  const deviceId = onDevice ? "" : (flags.get("device") ?? flags.get("device-id") ?? env.POC_MCP_DEVICE_ID ?? "").trim();
   const rawProfile = (flags.get("profile") ?? env.POC_MCP_PROFILE ?? "full").trim().toLowerCase();
   if (rawProfile !== "full" && rawProfile !== "core") {
     throw new ConfigError(`Unknown profile "${rawProfile}". Use "full" or "core".`);
@@ -17543,6 +17637,7 @@ function inspectToken(token, now = /* @__PURE__ */ new Date()) {
     deviceIds: null,
     scopes: [],
     readonly: false,
+    admin: false,
     expiresAt: null,
     expired: false,
     expiringSoon: false,
@@ -17568,6 +17663,7 @@ function inspectToken(token, now = /* @__PURE__ */ new Date()) {
     deviceIds: Array.isArray(payload.dev) ? payload.dev.filter((d) => typeof d === "string") : null,
     scopes: Array.isArray(payload.scp) ? payload.scp.filter((s) => typeof s === "string") : [],
     readonly: payload.ro === true,
+    admin: payload.adm === true,
     expiresAt: exp,
     expired: msLeft <= 0,
     expiringSoon: msLeft > 0 && msLeft <= EXPIRY_WARNING_MS,
@@ -17691,6 +17787,23 @@ var BrowserLogin = class {
   sleep;
   now;
   note;
+  listeners = /* @__PURE__ */ new Set();
+  onChange(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+  setToken(token) {
+    if (token !== this.token) {
+      this.token = token;
+      for (const l of this.listeners) {
+        try {
+          l();
+        } catch {
+        }
+      }
+    }
+    return token;
+  }
   /** Where the token is saved; shown by `logout` and get_connection_status. */
   get credentialsPath() {
     return this.credPath;
@@ -17701,7 +17814,7 @@ var BrowserLogin = class {
   async get() {
     if (this.usable(this.token)) return this.token;
     const saved = this.readSaved();
-    if (this.usable(saved)) return this.token = saved;
+    if (this.usable(saved)) return this.setToken(saved);
     if (this.failure) {
       const message = this.failure;
       this.failure = null;
@@ -17737,7 +17850,7 @@ var BrowserLogin = class {
   }
   rejected(token) {
     if (token && token === this.token) {
-      this.token = "";
+      this.setToken("");
       if (this.readSaved() === token) rmSync(this.credPath, { force: true });
       this.note("saved sign-in was refused by the server; signing in again");
     }
@@ -17768,7 +17881,7 @@ Code: ${err.userCode}
     const had = this.readSaved() !== "";
     rmSync(this.credPath, { force: true });
     rmSync(this.pendingPath, { force: true });
-    this.token = "";
+    this.setToken("");
     return had;
   }
   // ── internals ────────────────────────────────────────────────────────────
@@ -17858,7 +17971,7 @@ Code: ${err.userCode}
       await this.sleep(link.interval * 1e3);
       const saved = this.readSaved();
       if (this.usable(saved)) {
-        this.token = saved;
+        this.setToken(saved);
         return;
       }
       let out;
@@ -17875,7 +17988,7 @@ Code: ${err.userCode}
           continue;
         case "approved":
           if (typeof out.token === "string" && out.token) {
-            this.token = out.token;
+            this.setToken(out.token);
             this.save(out.token);
             this.note("signed in");
             return;
@@ -17886,7 +17999,7 @@ Code: ${err.userCode}
           for (let i = 0; i < 5; i++) {
             const t = this.readSaved();
             if (this.usable(t)) {
-              this.token = t;
+              this.setToken(t);
               return;
             }
             await this.sleep(200);
@@ -17916,7 +18029,7 @@ Code: ${err.userCode}
       if (!this.polling) {
         const saved = this.readSaved();
         if (this.usable(saved)) {
-          this.token = saved;
+          this.setToken(saved);
           return true;
         }
         return false;
@@ -22758,6 +22871,31 @@ var SignalingClient = class {
     };
   }
   /**
+   * POST /mcp/mcpDeviceStatus — one device's status and boot stamp. Unlike
+   * listDevices it also covers devices shared to the caller as `operator`
+   * (restartable, but not connectable so never listed). null = no access.
+   */
+  async deviceStatus(deviceId) {
+    try {
+      const out = await this.call("/mcp/mcpDeviceStatus", { method: "POST", body: { deviceId } });
+      return out.device && typeof out.device === "object" ? out.device : null;
+    } catch (err) {
+      if (err instanceof McpApiError && err.code === "device_not_found") return null;
+      throw err;
+    }
+  }
+  /**
+   * POST /mcp/mcpRestartDevice — reboot the device (manager rm -f + run).
+   * Returns the pre-restart lastBootAt so the caller can poll for it to advance.
+   */
+  async restartDevice(deviceId) {
+    const out = await this.call("/mcp/mcpRestartDevice", { method: "POST", body: { deviceId } });
+    return {
+      status: typeof out.status === "string" ? out.status : "unknown",
+      lastBootAt: typeof out.lastBootAt === "number" ? out.lastBootAt : null
+    };
+  }
+  /**
    * One handshake attempt: POST the offer, then poll for the answer.
    *
    * Polling cadence matches the existing clients (1s × 30) so device-side
@@ -22799,7 +22937,7 @@ var SignalingClient = class {
 var SUPERSEDED_MAX_ATTEMPTS = 3;
 var SUPERSEDED_BASE_BACKOFF_MS = 200;
 async function exchangeWithRetry(client, deviceId, offer, opts = {}) {
-  const sleep = opts.sleep ?? defaultSleep2;
+  const sleep2 = opts.sleep ?? defaultSleep2;
   const random = opts.random ?? Math.random;
   let lastError;
   for (let attempt = 1; attempt <= SUPERSEDED_MAX_ATTEMPTS; attempt++) {
@@ -22810,7 +22948,7 @@ async function exchangeWithRetry(client, deviceId, offer, opts = {}) {
       if (!(err instanceof SupersededError)) throw err;
       opts.onSuperseded?.(attempt);
       if (attempt === SUPERSEDED_MAX_ATTEMPTS) break;
-      await sleep(SUPERSEDED_BASE_BACKOFF_MS * attempt + Math.floor(random() * 200));
+      await sleep2(SUPERSEDED_BASE_BACKOFF_MS * attempt + Math.floor(random() * 200));
     }
   }
   throw lastError;
@@ -27394,12 +27532,9 @@ var ConnectionManager = class {
    * agent chooses instead of us guessing wrong.
    */
   async resolveDeviceId(explicit) {
+    if (this.localSocket) return this.defaultDeviceId || "local";
     if (explicit) return explicit;
     if (this.defaultDeviceId) return this.defaultDeviceId;
-    if (this.localSocket) {
-      this.defaultDeviceId = "local";
-      return this.defaultDeviceId;
-    }
     const devices = await this.listDevices();
     if (devices.length === 1) {
       this.defaultDeviceId = devices[0].deviceId;
@@ -28317,6 +28452,68 @@ var LogBuffer = class {
   }
 };
 
+// src/tools/admin.ts
+var import_device_client_node2 = __toESM(require_dist3(), 1);
+function tokenIsAdmin(token) {
+  const info = inspectToken(token);
+  return info.wellFormed && !info.expired && info.admin && !info.readonly;
+}
+function registerAdminTools(ctx) {
+  const { server, connection, auth, config: config2 } = ctx;
+  if (config2.localSocket) return;
+  if (!ctx.allow("adb_shell", { mutates: true })) return;
+  const tool = server.registerTool(
+    "adb_shell",
+    {
+      title: "ADB shell (admin)",
+      description: "Run a shell command on the device as root, like `adb shell <command>` (pm, am, dumpsys, getprop/setprop, settings, logcat -d, ls, cat\u2026). Runs `sh -c`, so pipes and redirects work. Returns exit code, stdout and stderr; stdout is cut at 32 KB and stderr at 8 KB \u2014 redirect big output to a file and use read_file. Commands that never exit (logcat without -d, top without -n) are killed at the timeout. Admin only.",
+      inputSchema: {
+        device_id: deviceIdSchema,
+        command: external_exports.string().min(1).max(16384).describe("Shell command, e.g. 'pm list packages -3'."),
+        timeout_sec: external_exports.number().int().min(1).max(300).optional().describe("Kill the command after this many seconds. Default 30, max 300.")
+      },
+      annotations: { destructiveHint: true, openWorldHint: false }
+    },
+    wrapTool(ctx, "adb_shell", async (args) => {
+      const deviceId = await connection.resolveDeviceId(args.device_id);
+      const client = await connection.acquire(deviceId);
+      let r;
+      try {
+        r = await client.shell.exec(args.command, { timeoutSec: args.timeout_sec });
+      } catch (err) {
+        if (err instanceof import_device_client_node2.ShellNoReplyError) {
+          throw new Error(
+            "The device did not answer. Either its go-service is older than the shell command, or this connection was opened before you became a site admin \u2014 the device only grants shell to connections the backend signed for an admin."
+          );
+        }
+        throw err;
+      }
+      const parts = [
+        `exit code: ${r.exitCode}${r.timedOut ? ` (killed after ${args.timeout_sec ?? 30}s timeout)` : ""} \xB7 ${r.durationMs} ms`
+      ];
+      parts.push(
+        r.stdout ? `stdout${r.stdoutTruncated ? " (truncated at 32 KB)" : ""}:
+${r.stdout}` : "stdout: (empty)"
+      );
+      if (r.stderr) parts.push(`stderr${r.stderrTruncated ? " (truncated at 8 KB)" : ""}:
+${r.stderr}`);
+      return {
+        ...textResult(parts.join("\n\n")),
+        ...r.exitCode !== 0 || r.timedOut ? { isError: true } : {}
+      };
+    })
+  );
+  const sync = () => {
+    if (tokenIsAdmin(auth.current())) {
+      if (!tool.enabled) tool.enable();
+    } else if (tool.enabled) {
+      tool.disable();
+    }
+  };
+  sync();
+  auth.onChange?.(sync);
+}
+
 // src/tools/files.ts
 import { createHash } from "node:crypto";
 var MAX_TEXT_PREVIEW_BYTES = 256 * 1024;
@@ -28504,6 +28701,9 @@ function bothFlagsError(tool) {
   return `${tool} is unavailable because --local-socket was given: the socket transport takes precedence over --token, so this server holds no HTTP credentials. Drop --local-socket to reach the guide API, or use run_guide, which the device authenticates with its own credentials.`;
 }
 function requireGuideHttp(ctx, tool) {
+  if (ctx.config.localSocket === DEVICE_SOCKET) {
+    throw new Error(`${tool} is not available on the phone; use run_guide, which the device authenticates with its own credentials.`);
+  }
   if (ctx.config.localSocket) {
     if (ctx.config.token) throw new Error(bothFlagsError(tool));
     throw new Error(tool === "get_guide" ? LOCAL_SOCKET_GUIDE_HTTP_ERROR : LIST_LOCAL_SOCKET_ERROR);
@@ -29117,8 +29317,142 @@ function registerMetaTools(ctx) {
   }
 }
 
+// src/tools/power.ts
+var RESTART_WAIT_MS = 21e4;
+var RESTART_POLL_MS = 5e3;
+var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+var iso = (ms) => typeof ms === "number" && Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+function registerPowerTools(ctx) {
+  const { server, connection, signaling, config: config2 } = ctx;
+  if (config2.localSocket) return;
+  if (ctx.allow("get_device_status", { mutates: false })) {
+    server.registerTool(
+      "get_device_status",
+      {
+        title: "Device status",
+        description: "Whether a device is booted and controllable right now. Reads the backend (no WebRTC connection needed), so it works while the device is still booting or in error. Returns status, a `ready` flag (true only when 'running'), and last boot / last seen times. Use it to check a device finished starting before you try to control it.",
+        inputSchema: { device_id: deviceIdSchema },
+        annotations: { readOnlyHint: true }
+      },
+      wrapTool(ctx, "get_device_status", async (args) => {
+        const deviceId = await connection.resolveDeviceId(args.device_id);
+        const row = await signaling.deviceStatus(deviceId);
+        if (!row) {
+          return textResult(`Device ${deviceId} is not reachable with this token.`);
+        }
+        const ready = row.status === "running";
+        return jsonResult({
+          deviceId,
+          displayName: row.displayName,
+          status: row.status,
+          ready,
+          controllable: ready,
+          lastBootAt: iso(row.lastBootAt),
+          lastSeen: iso(row.lastSeen),
+          note: ready ? "Running \u2014 you can connect and control it." : `Not controllable while '${row.status}'. Only 'running' devices accept control; a start/restart takes about 1\u20132 minutes.`
+        });
+      })
+    );
+  }
+  if (ctx.allow("restart_device", { mutates: true })) {
+    server.registerTool(
+      "restart_device",
+      {
+        title: "Restart device",
+        description: "Reboot the cloud device: the host stops and recreates the Android container, reusing its saved settings (like power-cycling the phone). Also recovers a device stuck in 'error' or a boot that hung. Needs the device's power permission (owner/admin/operator). Takes about 1\u20132 minutes; with wait=true (default) it returns once the device is running again. Any current session is closed; your next tool call reconnects.",
+        inputSchema: {
+          device_id: deviceIdSchema,
+          wait: external_exports.boolean().optional().describe("Wait until the device is running again (default true). false returns immediately.")
+        },
+        annotations: { destructiveHint: true, openWorldHint: false }
+      },
+      wrapTool(ctx, "restart_device", async (args) => {
+        const deviceId = await connection.resolveDeviceId(args.device_id);
+        const wait = args.wait !== false;
+        const before = await signaling.deviceStatus(deviceId);
+        const beforeBoot = before?.lastBootAt ?? null;
+        const launchingIsEvidence = before?.status !== "launching";
+        await connection.disconnect("restart requested");
+        const res = await signaling.restartDevice(deviceId);
+        if (!wait) {
+          return textResult(
+            `Restart requested for ${deviceId} (was '${res.status}'). It reboots in about 1\u20132 minutes. Call get_device_status to check; once it is 'running' your next tool call reconnects.`
+          );
+        }
+        const startedAt = Date.now();
+        const deadline = startedAt + RESTART_WAIT_MS;
+        let sawLaunching = false;
+        while (Date.now() < deadline) {
+          const row = await signaling.deviceStatus(deviceId);
+          if (row) {
+            if (row.status === "launching" && launchingIsEvidence) sawLaunching = true;
+            const bootedAgain = row.lastBootAt != null && (beforeBoot == null || row.lastBootAt > beforeBoot);
+            if (row.status === "running" && (bootedAgain || sawLaunching)) {
+              const sec2 = Math.round((Date.now() - startedAt) / 1e3);
+              return textResult(
+                `Device ${deviceId} rebooted and is running again (took ~${sec2}s). Your next tool call will reconnect.`
+              );
+            }
+          }
+          await sleep(RESTART_POLL_MS);
+        }
+        const sec = Math.round((Date.now() - startedAt) / 1e3);
+        return {
+          ...textResult(
+            `Restart was sent for ${deviceId}, but it was not running again after ${sec}s. It may still be booting \u2014 call get_device_status in a moment to check.`
+          ),
+          isError: true
+        };
+      })
+    );
+  }
+}
+
+// src/tools/scriptApi.ts
+var cached2;
+function scriptApiText() {
+  if (cached2 !== void 0) return cached2;
+  if (true) {
+    cached2 = '/**\n * PhoneOnCloud \u88DD\u7F6E\u7AEF\u8173\u672C API\uFF08poc-script-api.d.ts\uFF09\n *\n * \u9019\u4EFD\u6A94\u6848\u662F\u300C\u96F2\u624B\u6A5F JS \u8173\u672C\u300D\u53EF\u7528 API \u7684\u552F\u4E00\u4F86\u6E90\u3002\u5BE6\u4F5C\u5728 go-service\n * `services/go-service/internal/script/hostapi/*.go`\uFF08\u6BCF\u500B `o.Set("<\u6A21\u7D44>", {...})`\uFF09\uFF0C\n * `apps/mcp/tests/scriptApi.test.ts` \u6703\u628A\u9019\u88E1\u5BA3\u544A\u7684\u6A21\u7D44\uFF0F\u51FD\u5F0F\u8DDF Go \u8A3B\u518A\u8868\u505A\u96D9\u5411\u6BD4\u5C0D\uFF0C\n * \u591A\u4E00\u500B\u5C11\u4E00\u500B\u6E2C\u8A66\u90FD\u6703\u7D05\u3002\u5169\u908A\u885D\u7A81\u6642\u4EE5 Go \u539F\u59CB\u78BC\u70BA\u6E96\u3002\n * `docs/framework-v3.3/` \u7684\u820A\u6587\u4EF6\u5DF2\u7531\u672C\u6A94\u53D6\u4EE3\u3002\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u4E00\u3001\u57F7\u884C\u74B0\u5883\uFF1AOtto \u5F15\u64CE\uFF0C\u53EA\u6709 ES5\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u8173\u672C\u8DD1\u5728\u88DD\u7F6E\u4E0A\u7684 Otto\uFF08Go \u5BEB\u7684 JS \u76F4\u8B6F\u5668\uFF09\uFF0C\u4E0D\u662F Node\u3001\u4E0D\u662F\u700F\u89BD\u5668\u3002\u53EA\u80FD\u5BEB ES5\uFF1A\n *   - \u4E0D\u80FD\u7528 let / const\uFF08\u7528 var\uFF09\u3001\u7BAD\u982D\u51FD\u5F0F =>\u3001\u6A21\u677F\u5B57\u4E32\uFF08\u53CD\u5F15\u865F\uFF09\u3001class\u3001\n *     \u89E3\u69CB\u3001\u5C55\u958B\u904B\u7B97\u5B50 ...\u3001\u9810\u8A2D\u53C3\u6578\u3001for...of\u3002\n *   - \u6C92\u6709 Promise / async / await / Map / Set / Symbol / fetch / setTimeout / setInterval /\n *     require / import\u3002\u7DB2\u8DEF\u8ACB\u6C42\u7528 Http\uFF0C\u7B49\u5F85\u7528 sleep\u3002\n *   - \u6709 ES5 \u5167\u5EFA\uFF1AJSON.parse / JSON.stringify\u3001Math\u3001Date\uFF08Date.now() \u53EF\u7528\uFF09\u3001\n *     Array.prototype.forEach / map / filter / indexOf\u3001String.prototype.split / replace \u7B49\u3002\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u4E8C\u3001\u7B49\u5F85\uFF1Asleep(ms) \u662F\u540C\u6B65\u963B\u585E\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * `sleep(1000)` \u6703\u8B93\u6574\u652F\u8173\u672C\u505C\u5728\u90A3\u88E1 1 \u79D2\uFF0C\u671F\u9593\u4EC0\u9EBC\u90FD\u4E0D\u505A\uFF08\u6C92\u6709\u4E8B\u4EF6\u8FF4\u5708\uFF09\u3002\n * \u5168\u57DF `sleep` \u628A\u9577\u6642\u9593\u5207\u6210\u6BCF\u6BB5 500ms\uFF0C\u6240\u4EE5\u300C\u505C\u6B62\u300D\u6700\u6162\u7D04 0.5 \u79D2\u751F\u6548\uFF1B\n * `Timer.sleep(ms)` \u8207\u5404\u7A2E duration \u53C3\u6578\uFF08Touch.longPress \u7B49\uFF09\u662F\u4E00\u6B21\u7761\u5B8C\uFF0C\u671F\u9593\u6309\u505C\u6B62\n * \u8981\u7B49\u5B83\u7761\u5B8C\u624D\u6703\u751F\u6548\u3002\u6240\u4EE5\u8981\u7B49\u5F85\u8ACB\u4E00\u5F8B\u7528\u5168\u57DF `sleep`\u3002\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u4E09\u3001\u505C\u6B62\u8207\u53EF\u5B89\u5168\u505C\u6B62\u7684\u8FF4\u5708\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u4F7F\u7528\u8005\u6309\u300C\u505C\u6B62\u300D\uFF08app\u3001MCP stop_script\uFF09\u6642\uFF0Cgo-service \u6703\uFF1A\n *   1. \u628A `Script.shouldStop()` \u8A2D\u6210 true\uFF1B\n *   2. \u5728\u4E0B\u4E00\u500B JS \u8A9E\u53E5\uFF0F\u904B\u7B97\u5F0F\u908A\u754C\u6253\u65B7\u8173\u672C\uFF08\u6B63\u5728\u57F7\u884C\u4E2D\u7684\u55AE\u4E00 API \u547C\u53EB\u6703\u5148\u505A\u5B8C\uFF09\u3002\n * \u6253\u65B7\u6703\u7A7F\u904E try \u5340\u584A\uFF1A`finally` \u6703\u57F7\u884C\uFF0C\u6240\u4EE5\u53EF\u4EE5\u5728 finally \u88E1\u653E\u958B\u624B\u6307\u3001\u91CB\u653E\u5F71\u50CF\u3002\n * \u6CE8\u610F Otto \u7684 `catch` \u4E5F\u6703\u63A5\u5230\u9019\u500B\u6253\u65B7\uFF08e \u662F\u6578\u5B57 1\uFF09\uFF0C\u63A5\u5230\u5F8C\u5982\u679C\u4E0D\u8655\u7406\uFF0C\u8173\u672C\u6703\u300C\u7E7C\u7E8C\u8DD1\u300D\u3002\n * \u6240\u4EE5\uFF1A\n *   - \u8FF4\u5708\u689D\u4EF6\u4E00\u5F8B\u5BEB `while (!Script.shouldStop()) { ... }`\uFF1B\n *   - \u6709 catch \u7684\u5730\u65B9\u5148\u5224\u65B7 `if (Script.shouldStop()) throw e;` \u518D\u8655\u7406\u932F\u8AA4\uFF1B\n *   - \u9700\u8981\u6536\u5C3E\uFF08\u653E\u958B\u624B\u6307\u7B49\uFF09\u5C31\u7528 try { ... } finally { ... }\u3002\n * \u7BC4\u4F8B\uFF1A\n *   while (!Script.shouldStop()) {\n *     try { doOneRound(); } catch (e) { if (Script.shouldStop()) throw e; console.warn("\u672C\u8F2A\u5931\u6557\uFF1A" + e); }\n *     sleep(1000);\n *   }\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u56DB\u3001\u7E8C\u8DD1\uFF1A\u8173\u672C\u5FC5\u9808\u53EF\u4EE5\u300C\u5F9E\u982D\u518D\u8DD1\u4E00\u6B21\u300D\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u8173\u672C\u57F7\u884C\u4E2D\u5982\u679C go-service \u9019\u500B process \u6B7B\u6389\uFF08\u5BB9\u5668\u91CD\u958B\u3001\u670D\u52D9 OTA \u66F4\u65B0\u91CD\u555F\u3001crash\uFF09\uFF0C\n * \u91CD\u65B0\u8D77\u4F86\u5F8C\u6703\u628A\u300C\u7576\u521D\u958B\u59CB\u57F7\u884C\u6642\u7684\u8173\u672C\u5167\u5BB9\u5FEB\u7167\u300D\u5F9E\u7B2C\u4E00\u884C\u91CD\u65B0\u8DD1\u4E00\u6B21\uFF08log \u6703\u8A18\u300C\u7E8C\u8DD1\u300D\uFF09\u3002\n * \u8DD1\u5B8C\u3001\u88AB\u505C\u6B62\u3001\u4E1F\u4F8B\u5916\u3001\u88AB\u65B0\u8173\u672C\u53D6\u4EE3\u6642\u5C31\u4E0D\u6703\u7E8C\u8DD1\u3002\u56E0\u6B64\uFF1A\n *   - \u8173\u672C\u958B\u982D\u4E0D\u8981\u505A\u300C\u53EA\u80FD\u505A\u4E00\u6B21\u300D\u7684\u4E8B\uFF08\u4F8B\u5982\u77AC\u79FB GPS \u5230\u8D77\u9EDE\u3001\u91CD\u8907\u4E0B\u55AE\uFF09\uFF1B\n *     \u76E1\u91CF\u7528\u300C\u770B\u73FE\u5728\u72C0\u614B\u518D\u6C7A\u5B9A\u300D\u8207\u76F8\u5C0D\u79FB\u52D5\u7684\u5BEB\u6CD5\u3002\n *   - \u72C0\u614B\u53EA\u5B58\u5728\u8B8A\u6578\u88E1\uFF0C\u91CD\u8DD1\u5C31\u6B78\u96F6\u3002\u771F\u7684\u8981\u8DE8\u91CD\u958B\u4FDD\u7559\uFF0C\u7528 File.write \u5BEB\u5230\n *     `/sdcard/poc/` \u4E4B\u985E\u7684\u8DEF\u5F91\uFF0C\u958B\u982D\u518D File.exists / File.read \u8B80\u56DE\u4F86\u3002\n *   - \u5F71\u50CF handle\u3001\u624B\u6307\u6309\u4F4F\u7684\u72C0\u614B\u90FD\u4E0D\u6703\u5EF6\u7E8C\uFF1B\u958B\u982D\u4E0D\u8981\u5047\u8A2D\u524D\u4E00\u6B21\u7559\u4E0B\u4EC0\u9EBC\u3002\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u4E94\u3001\u5B58\u653E\u8207 log\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *   - \u8173\u672C\u653E\u5728\u88DD\u7F6E `/sdcard/Scripts/<\u540D\u7A31>.js`\uFF0C\u540D\u7A31 = \u6A94\u540D\u53BB\u6389 `.js`\uFF08\u53EA\u8A8D .js\uFF09\u3002\n *     app \u4E0A\u50B3\u3001MCP `write_file` \u90FD\u5BEB\u5230\u9019\u88E1\uFF1BMCP `list_dir /sdcard/Scripts` \u5217\u51FA\u6E05\u55AE\u3002\n *   - `console.log / info / warn / error` \u7684\u6BCF\u4E00\u884C\u90FD\u6703\u5373\u6642\u9001\u7D66\u9023\u7DDA\u4E2D\u7684 app\uFF0C\u88DD\u7F6E\u7AEF\u4FDD\u7559\n *     \u6700\u8FD1 200 \u884C\uFF08\u542B\u6642\u9593\u8207\u7B49\u7D1A\uFF0C\u65B7\u7DDA\u671F\u9593\u4E5F\u7559\u8457\uFF0Cgo-service \u91CD\u958B\u624D\u6E05\u6389\uFF09\uFF0C\n *     \u53EF\u7528 MCP `get_script_status` \u6216 app \u7684\u8173\u672C\u9762\u677F\u67E5\u770B\u3002\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n * \u516D\u3001\u5EA7\u6A19\u3001\u5F71\u50CF\u8207\u932F\u8AA4\u6163\u4F8B\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *   - Touch / Screen \u7684\u5EA7\u6A19\u90FD\u662F\u300C\u87A2\u5E55\u5BE6\u969B\u50CF\u7D20\u300D\uFF08\u5DE6\u4E0A\u89D2 0,0\uFF09\uFF0C\u4E0D\u662F 0~1000 \u6BD4\u4F8B\u3002\n *     `Screen.size()` \u53D6\u76EE\u524D\u65B9\u5411\u7684\u5BEC\u9AD8\uFF08\u6A6B\u5411\u6642\u5BEC > \u9AD8\uFF09\u3002\n *   - \u5F71\u50CF\u4EE5\u6574\u6578 handle\uFF08ImageHandle\uFF09\u8868\u793A\uFF0C\u5B58\u5728\u88DD\u7F6E\u8A18\u61B6\u9AD4\u88E1\uFF1B\u7528\u5B8C\u52D9\u5FC5\n *     `Image.release(handle)`\uFF0C\u8FF4\u5708\u88E1\u4E0D\u91CB\u653E\u6703\u4E00\u76F4\u5403\u8A18\u61B6\u9AD4\u3002\u5F71\u50CF\u662F BGR 3 \u901A\u9053\uFF08\u5F69\u8272\uFF09\n *     \u6216 1 \u901A\u9053\uFF08\u7070\u968E\uFF09\uFF1B\u5F71\u50CF\u5EA7\u6A19\u4E5F\u662F\u50CF\u7D20\u3002\n *   - \u50B3\u5165\u7121\u6548 handle \u6642\uFF0C\u591A\u6578\u300C\u56DE\u50B3\u65B0\u5F71\u50CF\u300D\u7684\u51FD\u5F0F\u6703\u4E1F\u4F8B\u5916\uFF0C\u4F46\u300C\u67E5\u8A62\uFF0F\u539F\u5730\u4FEE\u6539\u300D\n *     \u985E\u51FD\u5F0F\u6703\u975C\u9ED8\u56DE\u50B3\u9810\u8A2D\u503C\uFF08\u5404\u51FD\u5F0F\u8AAA\u660E\u6709\u5BEB\uFF09\u3002\n *   - \u4F8B\u5916\u90FD\u662F JS Error\uFF0C\u8A0A\u606F\u4EE5\u300C\u6A21\u7D44.\u51FD\u5F0F: \u300D\u958B\u982D\uFF0C\u53EF\u4EE5 try/catch\uFF08\u8A18\u5F97\u7B2C\u4E09\u7BC0\u7684\u505C\u6B62\u5224\u65B7\uFF09\u3002\n */\n\n/** \u5F71\u50CF handle\uFF1AScreen.capture / Image.load \u7B49\u56DE\u50B3\u7684\u6574\u6578\uFF0C\u7528\u5B8C\u8981 Image.release\u3002 */\ntype ImageHandle = number;\n\n/** \u50CF\u7D20\u5EA7\u6A19\u9EDE\u3002 */\ninterface Point {\n  x: number;\n  y: number;\n}\n\n/** \u50CF\u7D20\u77E9\u5F62\uFF08\u5DE6\u4E0A\u89D2 x,y \u52A0\u5BEC\u9AD8\uFF09\u3002 */\ninterface Rect {\n  x: number;\n  y: number;\n  width: number;\n  height: number;\n}\n\n/** \u984F\u8272\uFF0C\u5404\u901A\u9053 0~255\uFF08RGB \u9806\u5E8F\uFF1Ba \u76EE\u524D\u4E0D\u4F7F\u7528\uFF09\u3002 */\ninterface Color {\n  r: number;\n  g: number;\n  b: number;\n  a?: number;\n}\n\n/** \u5BEC\u9AD8\uFF08\u50CF\u7D20\uFF09\u3002 */\ninterface Size {\n  width: number;\n  height: number;\n}\n\n/** Screen.capture / Screen.using \u7684\u9078\u9805\u3002\u5148\u88C1\u5207\u518D\u7E2E\u653E\u3002 */\ninterface CaptureOptions {\n  /** \u53EA\u622A\u9019\u500B\u5340\u57DF\uFF08\u87A2\u5E55\u50CF\u7D20\uFF09\u3002 */\n  crop?: Rect;\n  /** \u7E2E\u653E\u5F8C\u5BEC\u5EA6\uFF08\u50CF\u7D20\uFF09\u3002\u8981\u7E2E\u653E\u8ACB\u5BEC\u9AD8\u4E00\u8D77\u7D66\u3002 */\n  resizeWidth?: number;\n  /** \u7E2E\u653E\u5F8C\u9AD8\u5EA6\uFF08\u50CF\u7D20\uFF09\u3002 */\n  resizeHeight?: number;\n  /** \u4FDD\u7559\u6B04\u4F4D\uFF0C\u76EE\u524D\u4E0D\u5F71\u97FF\u7D50\u679C\u3002 */\n  quality?: number;\n}\n\n/** \u6A23\u677F\u6BD4\u5C0D\u7D50\u679C\uFF1Ax,y \u662F\u300C\u5339\u914D\u5340\u57DF\u7684\u5DE6\u4E0A\u89D2\u300D\uFF08\u4E0D\u662F\u4E2D\u5FC3\uFF09\uFF0Cscore \u8D8A\u5927\u8D8A\u50CF\u3002 */\ninterface MatchResult {\n  x: number;\n  y: number;\n  score: number;\n}\n\n/** Image.findTemplates \u7684\u9078\u9805\u3002 */\ninterface FindTemplatesOptions {\n  /** \u5206\u6578\u9580\u6ABB\uFF08ccoeffNormed\uFF0C-1~1\uFF09\uFF0C\u9810\u8A2D 0.9\u3002 */\n  threshold?: number;\n  /** \u6700\u591A\u56DE\u50B3\u5E7E\u500B\uFF0C\u9810\u8A2D 10\uFF0C\u4E0A\u9650 1000\u3002 */\n  maxResults?: number;\n}\n\n/** \u8F2A\u5ED3\u8CC7\u8A0A\u3002center \u662F\u5916\u63A5\u77E9\u5F62\u7684\u4E2D\u5FC3\u3002 */\ninterface Contour {\n  points: Point[];\n  area: number;\n  centerX: number;\n  centerY: number;\n}\n\n/** \u5075\u6E2C\u5230\u7684\u5713\u3002 */\ninterface Circle {\n  x: number;\n  y: number;\n  radius: number;\n}\n\n/** ImageAnalysis.houghCircles \u7684\u9078\u9805\uFF08\u7686\u9078\u586B\uFF09\u3002 */\ninterface HoughCirclesOptions {\n  /** \u7D2F\u52A0\u5668\u89E3\u6790\u5EA6\u53CD\u6BD4\uFF0C\u9810\u8A2D 1\u3002 */\n  dp?: number;\n  /** \u5713\u5FC3\u6700\u5C0F\u8DDD\u96E2\uFF08\u50CF\u7D20\uFF09\uFF0C\u9810\u8A2D 20\u3002 */\n  minDist?: number;\n  /** Canny \u9AD8\u9580\u6ABB\uFF0C\u9810\u8A2D 100\u3002 */\n  param1?: number;\n  /** \u5713\u5FC3\u7D2F\u52A0\u9580\u6ABB\uFF0C\u8D8A\u5C0F\u627E\u5230\u8D8A\u591A\uFF08\u542B\u5047\u5713\uFF09\uFF0C\u9810\u8A2D 50\u3002 */\n  param2?: number;\n  /** \u6700\u5C0F\u534A\u5F91\uFF0C\u9810\u8A2D 0\u3002 */\n  minRadius?: number;\n  /** \u6700\u5927\u534A\u5F91\uFF0C\u9810\u8A2D 0\uFF08\u4E0D\u9650\uFF09\u3002 */\n  maxRadius?: number;\n}\n\n/** ImageDraw.text \u7684\u9078\u9805\u3002 */\ninterface TextOptions {\n  /** \u5B57\u9AD4\u7E2E\u653E\u500D\u7387\uFF0C\u9810\u8A2D 1\uFF08-1000~1000\uFF09\u3002 */\n  fontSize?: number;\n  /** \u7DDA\u5BEC\uFF0C\u9810\u8A2D 1\u3002 */\n  thickness?: number;\n  /** "simplex"\uFF08\u9810\u8A2D\uFF09| "plain" | "duplex" | "complex" | "triplex"\u3002\u53EA\u652F\u63F4\u82F1\u6578\u5B57\u3002 */\n  fontFace?: string;\n}\n\n/** Touch.multiBatch \u7684\u55AE\u4E00\u52D5\u4F5C\u3002 */\ninterface MultiTouchAction {\n  /** \u624B\u6307\u7DE8\u865F\uFF080 \u8D77\u7B97\uFF09\u3002 */\n  fingerId: number;\n  /** "down" | "move" | "up"\uFF0C\u5176\u4ED6\u503C\u5FFD\u7565\u3002 */\n  action: string;\n  point: Point;\n}\n\n/** File.info \u7684\u56DE\u50B3\u3002 */\ninterface FileInfo {\n  name: string;\n  path: string;\n  /** \u4F4D\u5143\u7D44\u6578\u3002 */\n  size: number;\n  isDirectory: boolean;\n  /** \u6700\u5F8C\u4FEE\u6539\u6642\u9593\uFF08Unix \u79D2\uFF0C\u4E0D\u662F\u6BEB\u79D2\uFF09\u3002 */\n  modifiedTime: number;\n}\n\n/** Http.request \u7684\u9078\u9805\u3002 */\ninterface HttpRequestOptions {\n  /** \u9810\u8A2D "GET"\u3002 */\n  method?: string;\n  url: string;\n  /** \u8ACB\u6C42\u672C\u6587\u5B57\u4E32\uFF08\u7269\u4EF6\u8ACB\u5148 JSON.stringify\uFF09\u3002 */\n  body?: string;\n  headers?: { [name: string]: string };\n}\n\n/** Http.request \u7684\u56DE\u50B3\u3002\u975E 2xx \u4E5F\u4E0D\u6703\u4E1F\u4F8B\u5916\uFF0C\u8ACB\u81EA\u5DF1\u770B status\u3002 */\ninterface HttpResponse {\n  status: number;\n  body: string;\n  /** \u56DE\u61C9\u6A19\u982D\uFF0C\u540D\u7A31\u70BA Go \u6B63\u898F\u5316\u683C\u5F0F\uFF08\u4F8B\u5982 "Content-Type"\uFF09\u3002 */\n  headers: { [name: string]: string };\n}\n\n/** \u4E09\u8EF8\u5411\u91CF\u3002 */\ninterface Vec3 {\n  x: number;\n  y: number;\n  z: number;\n}\n\n/** Sensors.get \u7684\u56DE\u50B3\uFF08\u76EE\u524D\u6240\u6709\u865B\u64EC\u611F\u6E2C\u5668\u7684\u503C\uFF09\u3002 */\ninterface SensorValues {\n  /** \u52A0\u901F\u5EA6\u8A08\u57FA\u6E96\u5411\u91CF\uFF08m/s\xB2\uFF09\uFF0C\u9810\u8A2D {0,0,9.80665}\u3002 */\n  accel: Vec3;\n  /** \u9640\u87BA\u5100\uFF08rad/s\uFF09\uFF0C\u9810\u8A2D 0\u3002 */\n  gyro: Vec3;\n  /** \u78C1\u529B\u8A08\uFF08\xB5T\uFF09\uFF0C\u9810\u8A2D {0,35,-28}\u3002 */\n  mag: Vec3;\n  /** \u5149\u7DDA\uFF08lux\uFF09\uFF0C\u9810\u8A2D 300\u3002 */\n  light: number;\n  /** \u8DDD\u96E2\u611F\u6E2C\uFF08cm\uFF0C0~5\uFF09\uFF0C\u9810\u8A2D 5\uFF08\u9060\uFF09\u3002 */\n  proximity: number;\n  /** \u6C23\u58D3\uFF08hPa\uFF09\uFF0C\u9810\u8A2D 1013.25\u3002 */\n  pressure: number;\n  /** \u6EAB\u5EA6\uFF08\xB0C\uFF09\uFF0C\u9810\u8A2D 25\u3002 */\n  temperature: number;\n  /** \u6FD5\u5EA6\uFF08%\uFF09\uFF0C\u9810\u8A2D 60\u3002 */\n  humidity: number;\n}\n\n/**\n * Sensors.set \u7684\u53C3\u6578\uFF0C\u6B04\u4F4D\u90FD\u9078\u586B\uFF0Cundefined / null \u8868\u793A\u4E0D\u6539\u3002\n * \u7BC4\u570D\uFF1Aaccel \u5404\u8EF8 \xB139.2266\u3001gyro \xB134.906586\u3001mag \xB14912\u3001light 0~43000\u3001proximity 0~5\u3001\n * pressure 300~1100\u3001temperature -40~85\u3001humidity 0~100\uFF1B\u8D85\u51FA\u7BC4\u570D\u4E1F\u4F8B\u5916\u3001\u6574\u7B46\u4E0D\u5957\u7528\u3002\n */\ninterface SensorUpdate {\n  accel?: Vec3;\n  gyro?: Vec3;\n  mag?: Vec3;\n  /** \u624B\u6A5F\u5E73\u653E\u6642\u9802\u7AEF\u671D\u5411\uFF08\u5EA6\uFF0C\u5F9E\u5317\u9806\u6642\u91DD\uFF09\uFF0C\u6703\u63DB\u7B97\u6210 mag\u3002 */\n  heading?: number;\n  light?: number;\n  proximity?: number;\n  pressure?: number;\n  temperature?: number;\n  humidity?: number;\n  /** true = \u5148\u5168\u90E8\u56DE\u5230\u9810\u8A2D\u503C\u518D\u5957\u7528\u5176\u4ED6\u6B04\u4F4D\u3002 */\n  reset?: boolean;\n}\n\n/** \u55AE\u4E00\u865B\u64EC\u93E1\u982D\u7684\u72C0\u614B\u3002 */\ninterface CameraState {\n  /** \u662F\u5426\u6709 app \u6B63\u958B\u8457\u9019\u9846\u93E1\u982D\u3002 */\n  open: boolean;\n  width: number;\n  height: number;\n  /** "logo"\uFF08\u9810\u8A2D\u756B\u9762\uFF09| "image"\uFF08Camera.setImage \u7684\u5716\uFF09| "live"\uFF08\u5373\u6642\u5F71\u50CF\uFF09\u3002 */\n  source: string;\n}\n\n/** Camera.state \u7684\u56DE\u50B3\u3002 */\ninterface CameraStates {\n  back: CameraState;\n  front: CameraState;\n}\n\n/**\n * \u540C\u6B65\u7B49\u5F85\uFF08\u963B\u585E\u6574\u652F\u8173\u672C\uFF09\u3002\u5167\u90E8\u6BCF 500ms \u4E00\u6BB5\uFF0C\u6240\u4EE5\u7B49\u5F85\u4E2D\u6309\u505C\u6B62\u6700\u6162\u7D04 0.5 \u79D2\u751F\u6548\u3002\n * ms <= 0 \u6642\u7ACB\u5373\u8FD4\u56DE\u3002\n * @example sleep(1000);\n */\ndeclare function sleep(ms: number): void;\n\n/**\n * \u87A2\u5E55\uFF1A\u53D6\u5C3A\u5BF8\u3001\u622A\u5716\u6210\u5F71\u50CF handle\u3002\u5EA7\u6A19\u55AE\u4F4D\u90FD\u662F\u87A2\u5E55\u50CF\u7D20\u3002\n */\ndeclare namespace Screen {\n  /**\n   * \u76EE\u524D\u87A2\u5E55\u5BEC\u9AD8\uFF08\u50CF\u7D20\uFF0C\u6703\u96A8\u65CB\u8F49\u65B9\u5411\u6539\u8B8A\uFF09\u3002\u53D6\u4E0D\u5230\u6642\u56DE {width:0, height:0}\uFF0C\u4E0D\u4E1F\u4F8B\u5916\u3002\n   * @example var s = Screen.size(); Touch.tap({ x: s.width / 2, y: s.height / 2 });\n   */\n  function size(): Size;\n\n  /**\n   * \u622A\u5716\u4E26\u56DE\u50B3\u5F71\u50CF handle\uFF08BGR \u5F69\u8272\uFF09\u3002\u53EF\u53EA\u622A\u4E00\u584A\uFF08crop\uFF09\u6216\u7E2E\u5C0F\uFF08resizeWidth/resizeHeight\uFF09\uFF0C\n   * \u7E2E\u5C0F\u5F8C\u5F71\u50CF\u5EA7\u6A19\u8981\u81EA\u5DF1\u63DB\u7B97\u56DE\u87A2\u5E55\u50CF\u7D20\u624D\u80FD\u62FF\u53BB\u9EDE\u3002\u622A\u5716\u5931\u6557\u4E1F\u4F8B\u5916\u3002\u7528\u5B8C\u8981 Image.release\u3002\n   * @example var img = Screen.capture({ crop: { x: 0, y: 0, width: 540, height: 300 } }); Image.release(img);\n   */\n  function capture(options?: CaptureOptions): ImageHandle;\n\n  /**\n   * \u622A\u5716\u5F8C\u547C\u53EB callback(img)\uFF0C\u7D50\u675F\u6642\u81EA\u52D5\u91CB\u653E\u5F71\u50CF\uFF08\u4E0D\u7528\u81EA\u5DF1 release\uFF09\u3002\n   * callback \u4E1F\u4F8B\u5916\u6642\u5305\u6210\u300CError in Screen.using callback: ...\u300D\u518D\u4E1F\u51FA\u3002\u4E0D\u662F\u51FD\u5F0F\u5C31\u4E1F\u4F8B\u5916\u3002\n   * @example Screen.using(function (img) { console.log(JSON.stringify(Image.colorAt(img, 10, 10))); });\n   */\n  function using(callback: (img: ImageHandle) => void, options?: CaptureOptions): void;\n\n  /**\n   * \u540C Screen.using\uFF0C\u4F46\u56DE\u50B3 callback \u7684\u56DE\u50B3\u503C\u3002\u5F71\u50CF\u5728 callback \u7D50\u675F\u5F8C\u81EA\u52D5\u91CB\u653E\u3002\n   * @example var c = Screen.usingReturn(function (img) { return Image.colorAt(img, 100, 200); });\n   */\n  function usingReturn<T>(callback: (img: ImageHandle) => T, options?: CaptureOptions): T;\n}\n\n/**\n * \u5F71\u50CF handle \u7684\u57FA\u672C\u64CD\u4F5C\uFF1A\u8F09\u5165\u3001\u5B58\u6A94\u3001\u88C1\u5207\u3001\u6BD4\u5C0D\u3002\u6240\u6709\u5F71\u50CF\u90FD\u8981 Image.release \u91CB\u653E\u3002\n */\ndeclare namespace Image {\n  /**\n   * \u8907\u88FD\u4E00\u4EFD\u5F71\u50CF\uFF0C\u56DE\u50B3\u65B0 handle\u3002handle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n   * @example var copy = Image.clone(img);\n   */\n  function clone(img: ImageHandle): ImageHandle;\n\n  /**\n   * \u91CB\u653E\u5F71\u50CF\u8A18\u61B6\u9AD4\u3002handle \u7121\u6548\u6216\u5DF2\u91CB\u653E\u6642\u4EC0\u9EBC\u90FD\u4E0D\u505A\u3002\n   * @example Image.release(img);\n   */\n  function release(img: ImageHandle): void;\n\n  /**\n   * \u4E00\u6B21\u91CB\u653E\u591A\u500B\u5F71\u50CF\u3002\u4E0D\u662F\u9663\u5217\u6642\u4EC0\u9EBC\u90FD\u4E0D\u505A\uFF1B\u8D85\u904E 1,048,576 \u500B\u4E1F\u4F8B\u5916\u3002\n   * @example Image.releaseAll([img1, img2, tpl]);\n   */\n  function releaseAll(imgs: ImageHandle[]): void;\n\n  /**\n   * \u5F9E\u6A94\u6848\u8F09\u5165\u5F71\u50CF\uFF08png/jpg \u7B49\uFF0C\u4E00\u5F8B\u8B80\u6210 BGR \u5F69\u8272\uFF09\u3002\u8B80\u4E0D\u5230\u4E1F\u4F8B\u5916\u3002\n   * @example var tpl = Image.load("/sdcard/poc/button.png");\n   */\n  function load(path: string): ImageHandle;\n\n  /**\n   * \u5B58\u6210\u6A94\u6848\u3002\u526F\u6A94\u540D\u5FC5\u9808\u662F .png/.jpg/.jpeg/.bmp/.webp/.tif/.tiff\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\uFF1B\n   * handle \u7121\u6548\u56DE false\uFF08\u4E0D\u4E1F\u4F8B\u5916\uFF09\uFF1B\u5BEB\u5165\u6210\u529F\u56DE true\u3002\n   * @example Image.save(img, "/sdcard/poc/shot.png");\n   */\n  function save(img: ImageHandle, path: string): boolean;\n\n  /**\n   * \u5F9E base64\uFF08\u4E0D\u542B data: \u524D\u7DB4\uFF09\u89E3\u78BC\u6210\u5F71\u50CF\u3002base64 \u683C\u5F0F\u932F\u8AA4\u4E1F\u4F8B\u5916\u3002\n   * @example var img = Image.loadFromBase64(File.readBase64("/sdcard/poc/a.png"));\n   */\n  function loadFromBase64(base64: string): ImageHandle;\n\n  /**\n   * \u7DE8\u78BC\u6210 base64 \u5B57\u4E32\u3002format \u70BA "jpeg" / "jpg" \u6642\u8F38\u51FA JPEG\uFF08\u54C1\u8CEA 80\uFF09\uFF0C\u5176\u4ED6\u4E00\u5F8B PNG\u3002\n   * handle \u7121\u6548\u56DE\u7A7A\u5B57\u4E32\u3002\n   * @example var b64 = Image.toBase64(img, "jpeg");\n   */\n  function toBase64(img: ImageHandle, format?: string): string;\n\n  /**\n   * \u5F71\u50CF\u5BEC\u9AD8\uFF08\u50CF\u7D20\uFF09\u3002handle \u7121\u6548\u56DE {width:0, height:0}\u3002\n   * @example var sz = Image.size(img);\n   */\n  function size(img: ImageHandle): Size;\n\n  /**\n   * \u8B80\u67D0\u500B\u50CF\u7D20\u7684\u984F\u8272 {r,g,b}\u3002\u8D8A\u754C\u6216 handle \u7121\u6548\u56DE {r:0,g:0,b:0}\uFF08\u4E0D\u4E1F\u4F8B\u5916\uFF09\u3002\n   * \u7070\u968E\u5F71\u50CF\u4E5F\u56DE 0\uFF0C\u8ACB\u7528\u5F69\u8272\u5F71\u50CF\u3002\n   * @example var c = Image.colorAt(img, 100, 200); if (c.r > 200 && c.g < 50) { console.log("\u7D05\u8272"); }\n   */\n  function colorAt(img: ImageHandle, x: number, y: number): Color;\n\n  /**\n   * \u88C1\u5207\u4E00\u584A\u6210\u65B0\u5F71\u50CF\u3002\u7BC4\u570D\u6703\u88AB\u593E\u9032\u5F71\u50CF\u5167\uFF1B\u5B8C\u5168\u5728\u5916\u9762\u6642\u5F97\u5230\u7A7A\u5F71\u50CF\uFF08\u4E4B\u5F8C\u7684\u64CD\u4F5C\u6703\u7576\u7121\u6548 handle\uFF09\u3002\n   * handle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n   * @example var part = Image.crop(img, { x: 0, y: 0, width: 300, height: 200 });\n   */\n  function crop(img: ImageHandle, rect: Rect): ImageHandle;\n\n  /**\n   * \u7E2E\u653E\u6210\u6307\u5B9A\u5BEC\u9AD8\uFF08\u50CF\u7D20\uFF0C1~4096\uFF09\u3002\u8D85\u51FA\u7BC4\u570D\u6216 handle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n   * @example var small = Image.resize(img, 540, 960);\n   */\n  function resize(img: ImageHandle, width: number, height: number): ImageHandle;\n\n  /**\n   * \u9806\u6642\u91DD\u65CB\u8F49 90 \u5EA6 times \u6B21\uFF08\u53EF\u70BA\u8CA0\u6578\uFF0C0 \u7B49\u65BC\u8907\u88FD\uFF09\u3002handle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n   * @example var r = Image.rotate90(img, 1);\n   */\n  function rotate90(img: ImageHandle, times: number): ImageHandle;\n\n  /**\n   * \u7FFB\u8F49\uFF1Adirection \u70BA "horizontal" | "vertical" | "both"\uFF0C\u5176\u4ED6\u503C\u7B49\u65BC\u8907\u88FD\u3002handle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n   * @example var m = Image.flip(img, "horizontal");\n   */\n  function flip(img: ImageHandle, direction: string): ImageHandle;\n\n  /**\n   * \u5728 source \u88E1\u627E template \u6700\u50CF\u7684\u4F4D\u7F6E\uFF0C\u56DE\u50B3 {x,y,score}\uFF0Cx,y \u662F\u5339\u914D\u5340\u57DF\u7684\u300C\u5DE6\u4E0A\u89D2\u300D\uFF0C\n   * \u8981\u9EDE\u4E2D\u5FC3\u8ACB\u52A0\u4E0A\u6A23\u677F\u5BEC\u9AD8\u7684\u4E00\u534A\u3002method \u9810\u8A2D "ccoeffNormed"\uFF08score \u7D04 -1~1\uFF0C0.8 \u4EE5\u4E0A\u901A\u5E38\u7B97\u627E\u5230\uFF09\uFF1B\n   * \u4E5F\u63A5\u53D7 "ccorrNormed"\uFF080~1\uFF09\u3001"sqdiffNormed"\uFF08\u5DF2\u63DB\u6210 1-\u5DEE\u7570\uFF0C\u8D8A\u5927\u8D8A\u50CF\uFF09\u3001\n   * "ccoeff"/"ccorr"/"sqdiff"\uFF08\u672A\u6B63\u898F\u5316\uFF0C\u5206\u6578\u6C92\u6709\u56FA\u5B9A\u7BC4\u570D\uFF0C\u4E0D\u5EFA\u8B70\uFF09\u3002\n   * \u4EFB\u4E00 handle \u7121\u6548\u56DE {x:0,y:0,score:0}\uFF08\u4E0D\u4E1F\u4F8B\u5916\uFF09\uFF1B\u5169\u5F35\u985E\u578B\u4E0D\u540C\uFF08\u5F69\u8272/\u7070\u968E\uFF09\u6216\u6A23\u677F\u6BD4\u4F86\u6E90\u5927\u4E1F\u4F8B\u5916\u3002\n   * @example var m = Image.findTemplate(screen, tpl); if (m.score > 0.85) { console.log(m.x, m.y); }\n   */\n  function findTemplate(source: ImageHandle, template: ImageHandle, method?: string): MatchResult;\n\n  /**\n   * \u627E\u51FA\u6240\u6709 score >= threshold \u7684\u5339\u914D\uFF08\u56FA\u5B9A\u7528 ccoeffNormed\uFF09\uFF0C\u4F9D\u5206\u6578\u9AD8\u5230\u4F4E\u6392\uFF0C\u6700\u591A maxResults \u500B\u3002\n   * x,y \u540C\u6A23\u662F\u5DE6\u4E0A\u89D2\u3002\u4EFB\u4E00 handle \u7121\u6548\u56DE\u7A7A\u9663\u5217\uFF1B\u985E\u578B\u4E0D\u540C\u6216\u6A23\u677F\u592A\u5927\u4E1F\u4F8B\u5916\u3002\n   * @example var list = Image.findTemplates(screen, tpl, { threshold: 0.85, maxResults: 5 });\n   */\n  function findTemplates(source: ImageHandle, template: ImageHandle, options?: FindTemplatesOptions): MatchResult[];\n\n  /**\n   * \u5169\u5F35\u5F71\u50CF\u7684\u8272\u76F8\u76F4\u65B9\u5716\u76F8\u95DC\u4FC2\u6578\uFF08-1~1\uFF0C1 \u6700\u50CF\uFF09\uFF0C\u5C3A\u5BF8\u4E0D\u540C\u6703\u81EA\u52D5\u7E2E\u653E\u3002\u53EA\u770B\u984F\u8272\u5206\u5E03\u3001\u4E0D\u770B\u4F4D\u7F6E\u3002\n   * \u4EFB\u4E00 handle \u7121\u6548\u56DE 0\uFF1B\u7070\u968E\u5F71\u50CF\u4E1F\u4F8B\u5916\u3002\n   * @example var sim = Image.similarity(img1, img2);\n   */\n  function similarity(img1: ImageHandle, img2: ImageHandle): number;\n}\n\n/**\n * \u5F71\u50CF\u6FFE\u93E1\uFF1A\u5168\u90E8\u300C\u539F\u5730\u4FEE\u6539\u300D\u50B3\u5165\u7684\u5F71\u50CF\u3001\u56DE\u50B3 undefined\uFF1Bhandle \u7121\u6548\u6642\u4EC0\u9EBC\u90FD\u4E0D\u505A\u3002\n */\ndeclare namespace ImageFilter {\n  /**\n   * \u9AD8\u65AF\u6A21\u7CCA\u3002\u7B2C\u4E8C\u500B\u53C3\u6578\u76EE\u524D\u6C92\u6709\u4F5C\u7528\uFF08\u4FDD\u7559\u4F4D\u7F6E\uFF09\uFF0Csize \u9810\u8A2D 5\uFF081~511\uFF0C\u5076\u6578\u81EA\u52D5 +1\uFF09\u3002\n   * size \u8D85\u51FA\u7BC4\u570D\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.blur(img, "gaussian", 5);\n   */\n  function blur(img: ImageHandle, blurType?: string, size?: number): void;\n\n  /**\n   * \u4E2D\u503C\u6A21\u7CCA\uFF0Csize \u9810\u8A2D 5\uFF081~511\uFF0C\u5076\u6578\u81EA\u52D5 +1\uFF09\u3002\u8D85\u51FA\u7BC4\u570D\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.medianBlur(img, 3);\n   */\n  function medianBlur(img: ImageHandle, size?: number): void;\n\n  /**\n   * \u96D9\u908A\u6FFE\u6CE2\uFF08\u4FDD\u908A\u6A21\u7CCA\uFF09\u3002d \u70BA\u9130\u57DF\u76F4\u5F91\uFF08<=511\uFF1B<=0 \u6642\u7531 sigmaSpace \u63A8\u7B97\uFF0C\u6B64\u6642 sigmaSpace \u9808 <=170\uFF09\u3002\n   * \u8D85\u51FA\u7BC4\u570D\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.bilateralFilter(img, 9, 75, 75);\n   */\n  function bilateralFilter(img: ImageHandle, d: number, sigmaColor: number, sigmaSpace: number): void;\n\n  /**\n   * \u56FA\u5B9A\u9580\u6ABB\u4E8C\u503C\u5316\u3002type\uFF1A"binary"\uFF08\u9810\u8A2D\uFF09| "binaryInv" | "trunc" | "toZero" | "toZeroInv"\u3002\n   * \u5F69\u8272\u5F71\u50CF\u6703\u5404\u901A\u9053\u5206\u5225\u8655\u7406\uFF0C\u901A\u5E38\u5148 ImageTransform.toGray\u3002\n   * @example ImageFilter.threshold(gray, 128, 255, "binary");\n   */\n  function threshold(img: ImageHandle, value: number, maxValue: number, type?: string): void;\n\n  /**\n   * \u81EA\u9069\u61C9\u9580\u6ABB\uFF08\u5E73\u5747\u6CD5\uFF09\uFF0C\u5F69\u8272\u6703\u5148\u8F49\u7070\u968E\uFF08\u7D50\u679C\u8B8A\u6210 1 \u901A\u9053\uFF09\u3002blockSize \u5FC5\u9808\u662F 3~511 \u7684\u5947\u6578\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.adaptiveThreshold(img, 255, 11, 2);\n   */\n  function adaptiveThreshold(img: ImageHandle, maxValue: number, blockSize: number, c: number): void;\n\n  /**\n   * \u4FB5\u8755\uFF08\u77E9\u5F62\u6838\uFF09\u3002kernelWidth / kernelHeight \u5FC5\u586B\uFF0C1~511\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.erode(mask, 3, 3);\n   */\n  function erode(img: ImageHandle, kernelWidth: number, kernelHeight: number): void;\n\n  /**\n   * \u81A8\u8139\uFF08\u77E9\u5F62\u6838\uFF09\u3002kernel \u5BEC\u9AD8\u5FC5\u586B\uFF0C1~511\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.dilate(mask, 3, 3);\n   */\n  function dilate(img: ImageHandle, kernelWidth: number, kernelHeight: number): void;\n\n  /**\n   * \u958B\u904B\u7B97\uFF08\u5148\u4FB5\u8755\u518D\u81A8\u8139\uFF0C\u53BB\u5C0F\u96DC\u9EDE\uFF09\u3002kernel \u5BEC\u9AD8\u5FC5\u586B\uFF0C1~511\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.morphOpen(mask, 5, 5);\n   */\n  function morphOpen(img: ImageHandle, kernelWidth: number, kernelHeight: number): void;\n\n  /**\n   * \u9589\u904B\u7B97\uFF08\u5148\u81A8\u8139\u518D\u4FB5\u8755\uFF0C\u88DC\u5C0F\u6D1E\uFF09\u3002kernel \u5BEC\u9AD8\u5FC5\u586B\uFF0C1~511\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example ImageFilter.morphClose(mask, 5, 5);\n   */\n  function morphClose(img: ImageHandle, kernelWidth: number, kernelHeight: number): void;\n\n  /**\n   * \u53CD\u76F8\uFF08255 - \u503C\uFF09\u3002\n   * @example ImageFilter.invert(mask);\n   */\n  function invert(img: ImageHandle): void;\n\n  /**\n   * \u50CF\u7D20 = alpha * \u539F\u503C + beta\u3002alpha \u6C92\u7D66\u6642\u662F 0\uFF08\u6574\u5F35\u8B8A\u9ED1\uFF09\uFF0C\u8981\u4FDD\u6301\u539F\u6A23\u8ACB\u50B3 1\u3002\n   * @example ImageFilter.adjustContrast(img, 1.5, -20);\n   */\n  function adjustContrast(img: ImageHandle, alpha: number, beta: number): void;\n\n  /**\n   * \u76F4\u65B9\u5716\u7B49\u5316\uFF08\u5F69\u8272\u53EA\u7B49\u5316\u4EAE\u5EA6\uFF09\u3002\n   * @example ImageFilter.equalizeHistogram(img);\n   */\n  function equalizeHistogram(img: ImageHandle): void;\n}\n\n/**\n * \u5F71\u50CF\u8F49\u63DB\uFF1A\u5168\u90E8\u56DE\u50B3\u300C\u65B0\u7684\u300D\u5F71\u50CF handle\uFF08\u539F\u5716\u4E0D\u8B8A\uFF0C\u5169\u5F35\u90FD\u8981 release\uFF09\uFF1Bhandle \u7121\u6548\u4E1F\u4F8B\u5916\u3002\n */\ndeclare namespace ImageTransform {\n  /**\n   * \u8F49\u7070\u968E\uFF081 \u901A\u9053\uFF09\u3002\u5DF2\u7D93\u662F\u7070\u968E\u6642\u7B49\u65BC\u8907\u88FD\u3002\n   * @example var gray = ImageTransform.toGray(img);\n   */\n  function toGray(img: ImageHandle): ImageHandle;\n\n  /**\n   * \u8F49 HSV\uFF08H 0~180\u3001S 0~255\u3001V 0~255\uFF09\u3002\u7070\u968E\u5F71\u50CF\u4E1F\u4F8B\u5916\u3002\n   * @example var hsv = ImageTransform.toHSV(img);\n   */\n  function toHSV(img: ImageHandle): ImageHandle;\n\n  /**\n   * \u5169\u5F35\u5F71\u50CF\u9010\u50CF\u7D20\u7D55\u5C0D\u5DEE\u3002\u5C3A\u5BF8\u6216\u985E\u578B\u4E0D\u540C\u4E1F\u4F8B\u5916\u3002\n   * @example var d = ImageTransform.diff(before, after); var changed = ImageAnalysis.countNonZero(d);\n   */\n  function diff(img1: ImageHandle, img2: ImageHandle): ImageHandle;\n\n  /**\n   * \u4F9D HSV \u7BC4\u570D\u7522\u751F\u906E\u7F69\uFF081 \u901A\u9053\uFF0C\u7BC4\u570D\u5167 255\u3001\u5916 0\uFF09\u3002\u8F38\u5165\u662F BGR \u5F69\u8272\u5716\uFF08\u5167\u90E8\u81EA\u5DF1\u8F49 HSV\uFF09\uFF0C\n   * H 0~180\u3001S/V 0~255\u3002\u7070\u968E\u5F71\u50CF\u4E1F\u4F8B\u5916\u3002\n   * @example var red = ImageTransform.inRangeHSV(img, 0, 120, 70, 10, 255, 255);\n   */\n  function inRangeHSV(img: ImageHandle, hMin: number, sMin: number, vMin: number, hMax: number, sMax: number, vMax: number): ImageHandle;\n\n  /**\n   * Canny \u908A\u7DE3\u5075\u6E2C\uFF08\u5148\u8F49\u7070\u968E\uFF09\uFF0C\u56DE\u50B3 1 \u901A\u9053\u908A\u7DE3\u5716\u3002\n   * @example var edges = ImageTransform.canny(img, 50, 150);\n   */\n  function canny(img: ImageHandle, threshold1: number, threshold2: number): ImageHandle;\n\n  /**\n   * Sobel \u4E00\u968E\u68AF\u5EA6\uFF08\u5148\u8F49\u7070\u968E\uFF09\u3002dx/dy >= 0 \u4E14\u4E0D\u53EF\u90FD\u70BA 0\uFF1Bksize \u9810\u8A2D 3\uFF081~31 \u5947\u6578\uFF09\uFF0C\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * @example var gx = ImageTransform.sobel(img, 1, 0, 3);\n   */\n  function sobel(img: ImageHandle, dx: number, dy: number, ksize?: number): ImageHandle;\n\n  /**\n   * Laplacian \u4E8C\u968E\u68AF\u5EA6\uFF08\u5148\u8F49\u7070\u968E\uFF09\u3002ksize \u9810\u8A2D 3\uFF081~31 \u5947\u6578\uFF09\uFF0C\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * @example var lap = ImageTransform.laplacian(img, 3);\n   */\n  function laplacian(img: ImageHandle, ksize?: number): ImageHandle;\n\n  /**\n   * \u53EA\u4FDD\u7559\u906E\u7F69\u975E 0 \u7684\u50CF\u7D20\uFF0C\u5176\u4ED6\u8B8A\u9ED1\u3002\u906E\u7F69\u9808\u540C\u5C3A\u5BF8\uFF0C\u4E14\u662F\u7070\u968E\u6216\u8207\u5F71\u50CF\u540C\u901A\u9053\u6578\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example var only = ImageTransform.applyMask(img, mask);\n   */\n  function applyMask(img: ImageHandle, mask: ImageHandle): ImageHandle;\n\n  /**\n   * \u52A0\u6B0A\u6DF7\u5408\uFF1Aalpha * img1 + beta * img2 + gamma\u3002\u5C3A\u5BF8\u6216\u985E\u578B\u4E0D\u540C\u4E1F\u4F8B\u5916\u3002\n   * @example var mix = ImageTransform.blend(img1, img2, 0.5, 0.5, 0);\n   */\n  function blend(img1: ImageHandle, img2: ImageHandle, alpha: number, beta: number, gamma: number): ImageHandle;\n}\n\n/**\n * \u5F71\u50CF\u5206\u6790\uFF1A\u6578\u50CF\u7D20\u3001\u627E\u8F2A\u5ED3\u3001\u627E\u5713\u3002handle \u7121\u6548\u6642\u56DE 0 \u6216\u7A7A\u9663\u5217\uFF08\u4E0D\u4E1F\u4F8B\u5916\uFF09\u3002\n */\ndeclare namespace ImageAnalysis {\n  /**\n   * \u975E 0 \u50CF\u7D20\u6578\uFF08\u5F69\u8272\u5148\u8F49\u7070\u968E\uFF09\u3002handle \u7121\u6548\u56DE 0\u3002\n   * @example var n = ImageAnalysis.countNonZero(mask);\n   */\n  function countNonZero(img: ImageHandle): number;\n\n  /**\n   * \u627E\u8F2A\u5ED3\uFF08\u8F38\u5165\u5EFA\u8B70\u662F\u4E8C\u503C\u906E\u7F69\uFF1B\u5F69\u8272\u5148\u8F49\u7070\u968E\uFF09\u3002mode\uFF1A"external"\uFF08\u9810\u8A2D\uFF0C\u53EA\u8981\u5916\u6846\uFF09| "list" | "tree"\u3002\n   * \u53EA\u56DE\u50B3\u9762\u7A4D >= minArea\uFF08\u9810\u8A2D 0\uFF09\u7684\u8F2A\u5ED3\u3002\n   * @example var cs = ImageAnalysis.findContours(mask, "external", 100); if (cs.length) { Touch.tap({ x: cs[0].centerX, y: cs[0].centerY }); }\n   */\n  function findContours(img: ImageHandle, mode?: string, minArea?: number): Contour[];\n\n  /**\n   * \u970D\u592B\u627E\u5713\uFF08\u5F69\u8272\u5148\u8F49\u7070\u968E\uFF09\u3002dp/minDist/param1/param2 \u5FC5\u9808 > 0\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example var circles = ImageAnalysis.houghCircles(img, { minDist: 40, param2: 40, minRadius: 10, maxRadius: 80 });\n   */\n  function houghCircles(img: ImageHandle, options?: HoughCirclesOptions): Circle[];\n}\n\n/**\n * \u5728\u5F71\u50CF\u4E0A\u756B\u5716\uFF08\u9664\u932F\u7528\uFF0C\u756B\u5B8C Image.save \u5B58\u6A94\u770B\uFF09\u3002\u5168\u90E8\u539F\u5730\u4FEE\u6539\u3001\u56DE\u50B3 undefined\uFF1Bhandle \u7121\u6548\u6642\u4EC0\u9EBC\u90FD\u4E0D\u505A\u3002\n * \u984F\u8272\u7528 {r,g,b}\uFF1Bthickness \u9810\u8A2D 1\uFF0C\u5713\uFF0F\u77E9\u5F62\uFF0F\u6A62\u5713\u50B3 -1 \u662F\u5BE6\u5FC3\u3002\n */\ndeclare namespace ImageDraw {\n  /**\n   * \u756B\u5713\u3002radius 0~65536\uFF0Cthickness <= 32767\uFF0C\u8D85\u51FA\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.circle(img, { x: 100, y: 100 }, 20, { r: 255, g: 0, b: 0 }, 2);\n   */\n  function circle(img: ImageHandle, center: Point, radius: number, color: Color, thickness?: number): void;\n\n  /**\n   * \u756B\u77E9\u5F62\u3002thickness <= 32767\uFF0C\u8D85\u51FA\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.rect(img, { x: m.x, y: m.y, width: 80, height: 40 }, { r: 0, g: 255, b: 0 }, 2);\n   */\n  function rect(img: ImageHandle, rect: Rect, color: Color, thickness?: number): void;\n\n  /**\n   * \u756B\u7DDA\u6BB5\u3002thickness 1~32767\uFF0C\u8D85\u51FA\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.line(img, { x: 0, y: 0 }, { x: 100, y: 100 }, { r: 0, g: 0, b: 255 }, 1);\n   */\n  function line(img: ImageHandle, from: Point, to: Point, color: Color, thickness?: number): void;\n\n  /**\n   * \u756B\u7BAD\u982D\uFF08\u7BAD\u982D\u5728 to \u7AEF\uFF09\u3002thickness 1~32767\uFF0C\u8D85\u51FA\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.arrow(img, { x: 50, y: 50 }, { x: 200, y: 50 }, { r: 255, g: 255, b: 0 }, 2);\n   */\n  function arrow(img: ImageHandle, from: Point, to: Point, color: Color, thickness?: number): void;\n\n  /**\n   * \u756B\u6A62\u5713\u3002axes \u662F\u5169\u500B\u534A\u8EF8\u9577 {x,y}\uFF080~65536\uFF09\uFF0Cangle \u70BA\u65CB\u8F49\u89D2\u5EA6\uFF08\u5EA6\uFF09\u3002\u8D85\u51FA\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.ellipse(img, { x: 200, y: 200 }, { x: 80, y: 40 }, 0, { r: 255, g: 0, b: 255 }, 2);\n   */\n  function ellipse(img: ImageHandle, center: Point, axes: Point, angle: number, color: Color, thickness?: number): void;\n\n  /**\n   * \u5BEB\u5B57\uFF08position \u662F\u6587\u5B57\u5DE6\u4E0B\u89D2\uFF09\u3002\u53EA\u652F\u63F4\u82F1\u6578\u5B57\uFF0C\u4E2D\u6587\u6703\u8B8A\u554F\u865F\u3002fontSize / thickness \u8D85\u51FA\u7BC4\u570D\u4E1F\u4F8B\u5916\u3002\n   * @example ImageDraw.text(img, "score 0.92", { x: 10, y: 40 }, { r: 255, g: 255, b: 255 }, { fontSize: 1, thickness: 2 });\n   */\n  function text(img: ImageHandle, text: string, position: Point, color: Color, options?: TextOptions): void;\n\n  /**\n   * \u6574\u5F35\u586B\u6210\u55AE\u4E00\u984F\u8272\u3002\n   * @example ImageDraw.fill(img, { r: 0, g: 0, b: 0 });\n   */\n  function fill(img: ImageHandle, color: Color): void;\n}\n\n/**\n * \u89F8\u63A7\uFF1A\u5EA7\u6A19\u4E00\u5F8B\u662F\u87A2\u5E55\u50CF\u7D20\uFF08\u4E0D\u662F 0~1000 \u6BD4\u4F8B\uFF09\u3002\u55AE\u4E00\u547C\u53EB\u5167\u7684\u6309\u4E0B\uFF0F\u653E\u958B\u4E0D\u6703\u88AB\u505C\u6B62\u6253\u65B7\uFF0C\n * \u6240\u4EE5\u9EDE\u64CA\u3001\u6ED1\u52D5\u8ACB\u512A\u5148\u7528 tap / swipe / longPress \u9019\u7A2E\u300C\u4E00\u6B21\u505A\u5B8C\u300D\u7684\u51FD\u5F0F\u3002\n * duration \u53C3\u6578\u55AE\u4F4D\u90FD\u662F\u6BEB\u79D2\uFF0C\u671F\u9593\u4E0D\u6703\u88AB\u505C\u6B62\u6253\u65B7\u3002\n * \u9A45\u52D5\u5931\u6557\u53EA\u8A18\u5728 go-service log\uFF0C\u4E0D\u6703\u4E1F\u4F8B\u5916\u3002\n */\ndeclare namespace Touch {\n  /**\n   * \u9EDE\u4E00\u4E0B\uFF1A\u6309\u4E0B\u3001\u7B49 duration\uFF08\u9810\u8A2D 50ms\uFF09\u3001\u653E\u958B\u3002\n   * @example Touch.tap({ x: 540, y: 1200 });\n   */\n  function tap(point: Point, duration?: number): void;\n\n  /**\n   * \u624B\u6307 0 \u6309\u4E0B\uFF08\u4E0D\u653E\u958B\uFF09\uFF0C\u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\u8A18\u5F97\u642D\u914D Touch.up\uFF0C\n   * \u4E26\u7528 try/finally \u78BA\u4FDD\u505C\u6B62\u6642\u4E5F\u6703\u653E\u958B\u3002\n   * @example Touch.down({ x: 300, y: 1500 });\n   */\n  function down(point: Point, duration?: number): void;\n\n  /**\n   * \u5148\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\uFF0C\u518D\u653E\u958B\u624B\u6307 0\u3002\n   * @example Touch.up({ x: 300, y: 1500 });\n   */\n  function up(point: Point, duration?: number): void;\n\n  /**\n   * \u624B\u6307 0 \u79FB\u5230 point\uFF08\u9700\u5148 Touch.down\uFF09\uFF0C\u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * @example Touch.move({ x: 350, y: 1400 }, 16);\n   */\n  function move(point: Point, duration?: number): void;\n\n  /**\n   * \u5F9E from \u6ED1\u5230 to\uFF0C\u7E3D\u6642\u9577 duration\uFF08\u9810\u8A2D 300ms\uFF0C\u5206 10 \u6B65\uFF09\uFF0C\u7D50\u675F\u6642\u653E\u958B\u3002\n   * @example Touch.swipe({ x: 540, y: 1600 }, { x: 540, y: 600 }, 400);\n   */\n  function swipe(from: Point, to: Point, duration?: number): void;\n\n  /**\n   * \u4F9D\u5E8F\u7D93\u904E\u591A\u500B\u9EDE\u6ED1\u52D5\uFF0C\u6BCF\u6BB5\u505C stepDuration\uFF08\u9810\u8A2D 50ms\uFF09\uFF0C\u7D50\u675F\u6642\u653E\u958B\u3002\u5C11\u65BC 2 \u9EDE\u4EC0\u9EBC\u90FD\u4E0D\u505A\uFF1B\n   * \u7B2C\u4E00\u500B\u53C3\u6578\u4E0D\u662F\u9663\u5217\u4E1F\u4F8B\u5916\u3002\n   * @example Touch.swipePath([{ x: 200, y: 800 }, { x: 400, y: 900 }, { x: 600, y: 800 }], 40);\n   */\n  function swipePath(points: Point[], stepDuration?: number): void;\n\n  /**\n   * \u6307\u5B9A\u624B\u6307\u6309\u4E0B\uFF08\u591A\u9EDE\u89F8\u63A7\uFF09\uFF0C\u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * @example Touch.multiDown(1, { x: 700, y: 900 });\n   */\n  function multiDown(fingerId: number, point: Point, duration?: number): void;\n\n  /**\n   * \u6307\u5B9A\u624B\u6307\u79FB\u52D5\uFF0C\u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * @example Touch.multiMove(1, { x: 720, y: 880 }, 16);\n   */\n  function multiMove(fingerId: number, point: Point, duration?: number): void;\n\n  /**\n   * \u5148\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\uFF0C\u518D\u653E\u958B\u6307\u5B9A\u624B\u6307\u3002\n   * @example Touch.multiUp(1, { x: 720, y: 880 });\n   */\n  function multiUp(fingerId: number, point: Point, duration?: number): void;\n\n  /**\n   * \u4E00\u6B21\u9001\u51FA\u591A\u500B\u624B\u6307\u52D5\u4F5C\uFF08\u4F9D\u9663\u5217\u9806\u5E8F\uFF09\uFF0C\u5168\u90E8\u9001\u5B8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * \u7B2C\u4E00\u500B\u53C3\u6578\u4E0D\u662F\u9663\u5217\u4E1F\u4F8B\u5916\u3002\n   * @example Touch.multiBatch([{ fingerId: 0, action: "down", point: { x: 300, y: 900 } }, { fingerId: 1, action: "down", point: { x: 700, y: 900 } }], 50);\n   */\n  function multiBatch(actions: MultiTouchAction[], duration?: number): void;\n\n  /**\n   * \u5169\u6307\u7E2E\u653E\uFF1A\u4EE5 center \u70BA\u4E2D\u5FC3\u3001\u4E0A\u4E0B\u5169\u6307\uFF0C\u8DDD\u96E2\u5F9E startDistance \u8B8A\u5230 endDistance\uFF08\u50CF\u7D20\uFF09\uFF0C\n   * \u7E3D\u6642\u9577 duration\uFF08\u9810\u8A2D 300ms\uFF09\u3002end > start \u662F\u653E\u5927\u3002\n   * @example Touch.pinch({ x: 540, y: 1200 }, 200, 600, 500);\n   */\n  function pinch(center: Point, startDistance: number, endDistance: number, duration?: number): void;\n\n  /**\n   * \u5169\u6307\u65CB\u8F49\uFF1A\u5169\u6307\u5728\u534A\u5F91 radius\uFF08\u50CF\u7D20\uFF09\u7684\u5713\u4E0A\u5C0D\u7A31\uFF0C\u5F9E startAngle \u8F49\u5230 endAngle\uFF08\u5EA6\uFF0C\u9806\u6642\u91DD\u70BA\u6B63\uFF09\uFF0C\n   * \u7E3D\u6642\u9577 duration\uFF08\u9810\u8A2D 300ms\uFF09\u3002\n   * @example Touch.rotate({ x: 540, y: 1200 }, 200, 0, 90, 600);\n   */\n  function rotate(center: Point, radius: number, startAngle: number, endAngle: number, duration?: number): void;\n\n  /**\n   * \u9577\u6309\uFF1A\u6309\u4F4F duration\uFF08\u9810\u8A2D 1000ms\uFF09\u5F8C\u653E\u958B\u3002\n   * @example Touch.longPress({ x: 540, y: 1200 }, 1500);\n   */\n  function longPress(point: Point, duration?: number): void;\n\n  /**\n   * \u9023\u9EDE\u5169\u4E0B\uFF0C\u5169\u6B21\u4E4B\u9593\u9694 interval\uFF08\u9810\u8A2D 100ms\uFF09\uFF0C\u6BCF\u6B21\u6309\u4F4F 30ms\u3002\n   * @example Touch.doubleTap({ x: 540, y: 1200 });\n   */\n  function doubleTap(point: Point, interval?: number): void;\n}\n\n/**\n * \u6309\u9375\u8207\u6587\u5B57\u8F38\u5165\u3002\u5931\u6557\u4E0D\u4E1F\u4F8B\u5916\uFF08\u53EA\u8A18\u5728\u88DD\u7F6E log\uFF09\u3002\n */\ndeclare namespace Key {\n  /**\n   * \u9001\u51FA\u4E00\u500B\u6309\u9375\uFF08\u6309\u4E0B\u4E26\u653E\u958B\uFF09\u3002keycode \u662F Android KeyEvent \u540D\u7A31\uFF0C\u53EF\u7701\u7565 "KEYCODE_" \u524D\u7DB4\uFF0C\n   * \u4F8B\u5982 "HOME"\u3001"BACK"\u3001"ENTER"\u3001"KEYCODE_VOLUME_UP"\u3002\u8A8D\u4E0D\u5F97\u7684\u540D\u7A31\u6703\u88AB\u5FFD\u7565\u3002\n   * \u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * @example Key.send("BACK", 300);\n   */\n  function send(keycode: string, duration?: number): void;\n\n  /**\n   * \u5C0D\u76EE\u524D\u7126\u9EDE\u8F38\u5165\u6846\u6253\u5B57\uFF08\u6A21\u64EC\u865B\u64EC\u9375\u76E4\u9010\u5B57\u6309\u9375\uFF09\uFF0C\u4E4B\u5F8C\u518D\u7B49 duration \u6BEB\u79D2\uFF08\u9810\u8A2D\u4E0D\u7B49\uFF09\u3002\n   * \u53EA\u652F\u63F4\u9375\u76E4\u6253\u5F97\u51FA\u4F86\u7684\u5B57\u5143\uFF08\u82F1\u6578\u3001\u7B26\u865F\uFF09\uFF1B\u4E2D\u6587\u7B49\u5B57\u5143\u6703\u88AB\u5FFD\u7565\uFF1B\u4E0D\u8981\u542B\u63DB\u884C\u3002\n   * @example Key.type("hello123", 200);\n   */\n  function type(text: string, duration?: number): void;\n}\n\n/**\n * \u88DD\u7F6E\u4E0A\u7684\u6A94\u6848\u8B80\u5BEB\uFF08\u8DEF\u5F91\u7528\u7D55\u5C0D\u8DEF\u5F91\uFF0C\u4F8B\u5982 /sdcard/poc/...\uFF09\u3002\n */\ndeclare namespace File {\n  /**\n   * \u8B80\u6574\u500B\u6A94\u6848\u6210\u5B57\u4E32\uFF08UTF-8\uFF09\u3002\u8B80\u4E0D\u5230\u4E1F\u4F8B\u5916\u3002\n   * @example var cfg = JSON.parse(File.read("/sdcard/poc/config.json"));\n   */\n  function read(path: string): string;\n\n  /**\n   * \u5BEB\u5165\u5B57\u4E32\uFF08\u8986\u84CB\uFF09\uFF0C\u4E0A\u5C64\u76EE\u9304\u6703\u81EA\u52D5\u5EFA\u7ACB\u3002\u5931\u6557\u4E1F\u4F8B\u5916\u3002\n   * @example File.write("/sdcard/poc/state.json", JSON.stringify({ round: 3 }));\n   */\n  function write(path: string, content: string): void;\n\n  /**\n   * \u8B80\u6A94\u6210 base64 \u5B57\u4E32\u3002\u8B80\u4E0D\u5230\u4E1F\u4F8B\u5916\u3002\n   * @example var b64 = File.readBase64("/sdcard/poc/a.png");\n   */\n  function readBase64(path: string): string;\n\n  /**\n   * \u628A base64 \u89E3\u78BC\u5F8C\u5BEB\u5165\u6A94\u6848\uFF08\u8986\u84CB\uFF0C\u81EA\u52D5\u5EFA\u76EE\u9304\uFF09\u3002base64 \u932F\u8AA4\u6216\u5BEB\u5165\u5931\u6557\u4E1F\u4F8B\u5916\u3002\n   * @example File.writeBase64("/sdcard/poc/a.png", Image.toBase64(img));\n   */\n  function writeBase64(path: string, base64: string): void;\n\n  /**\n   * \u6A94\u6848\u6216\u76EE\u9304\u662F\u5426\u5B58\u5728\u3002\n   * @example if (File.exists("/sdcard/poc/state.json")) { console.log("\u6709\u5B58\u6A94"); }\n   */\n  function exists(path: string): boolean;\n\n  /**\n   * \u522A\u9664\u6A94\u6848\u6216\u6574\u500B\u76EE\u9304\uFF08\u542B\u5167\u5BB9\uFF09\u3002\u6210\u529F\uFF08\u6216\u672C\u4F86\u5C31\u4E0D\u5B58\u5728\uFF09\u56DE true\u3002\n   * @example File.remove("/sdcard/poc/tmp");\n   */\n  function remove(path: string): boolean;\n\n  /**\n   * \u5EFA\u7ACB\u76EE\u9304\uFF08\u542B\u4E0A\u5C64\uFF09\u3002\u6210\u529F\u6216\u5DF2\u5B58\u5728\u56DE true\u3002\n   * @example File.mkdir("/sdcard/poc/shots");\n   */\n  function mkdir(path: string): boolean;\n\n  /**\n   * \u5217\u51FA\u76EE\u9304\u4E0B\u7684\u540D\u7A31\uFF08\u53EA\u6709\u6A94\u540D\uFF0C\u4E0D\u542B\u8DEF\u5F91\uFF09\u3002\u8B80\u4E0D\u5230\u56DE\u7A7A\u9663\u5217\u3002\n   * @example var names = File.list("/sdcard/Scripts");\n   */\n  function list(path: string): string[];\n\n  /**\n   * \u6A94\u6848\u8CC7\u8A0A\uFF1B\u4E0D\u5B58\u5728\u56DE null\u3002modifiedTime \u662F Unix \u79D2\u3002\n   * @example var info = File.info("/sdcard/poc/a.png"); if (info) { console.log(info.size); }\n   */\n  function info(path: string): FileInfo | null;\n\n  /**\n   * \u8907\u88FD\u6A94\u6848\uFF08\u81EA\u52D5\u5EFA\u76EE\u7684\u5730\u76EE\u9304\uFF09\u3002\u6210\u529F\u56DE true\u3002\u4E0D\u652F\u63F4\u8907\u88FD\u76EE\u9304\u3002\n   * @example File.copy("/sdcard/poc/a.png", "/sdcard/poc/backup/a.png");\n   */\n  function copy(srcPath: string, dstPath: string): boolean;\n\n  /**\n   * \u79FB\u52D5\uFF0F\u6539\u540D\uFF08\u81EA\u52D5\u5EFA\u76EE\u7684\u5730\u76EE\u9304\uFF09\u3002\u6210\u529F\u56DE true\u3002\n   * @example File.move("/sdcard/poc/a.png", "/sdcard/poc/old/a.png");\n   */\n  function move(srcPath: string, dstPath: string): boolean;\n\n  /**\n   * \u5EFA\u8B70\u7684\u8CC7\u6599\u76EE\u9304\uFF0C\u56FA\u5B9A\u56DE "/sdcard/poc/"\uFF08\u7D50\u5C3E\u6709\u659C\u7DDA\uFF09\u3002\n   * @example var p = File.storagePath() + "state.json";\n   */\n  function storagePath(): string;\n\n  /**\n   * \u6B77\u53F2\u76F8\u5BB9\u7528\uFF0C\u56FA\u5B9A\u56DE "/sdcard/poc/"\u3002\u6CE8\u610F\uFF1A\u9019\u300C\u4E0D\u662F\u300D\u8173\u672C\u5B58\u653E\u76EE\u9304 /sdcard/Scripts/\u3002\n   * @example var dir = File.scriptPath();\n   */\n  function scriptPath(): string;\n}\n\n/**\n * HTTP \u8ACB\u6C42\uFF08\u540C\u6B65\uFF0C\u903E\u6642 30 \u79D2\uFF09\u3002\u9023\u7DDA\u5931\u6557\u4E1F\u4F8B\u5916\uFF1B\u975E 2xx \u4E0D\u4E1F\u4F8B\u5916\u3002\n */\ndeclare namespace Http {\n  /**\n   * GET \u4E26\u56DE\u50B3\u56DE\u61C9\u672C\u6587\u5B57\u4E32\uFF08\u4E0D\u7BA1\u72C0\u614B\u78BC\uFF09\u3002headers \u9078\u586B\u3002\n   * @example var data = JSON.parse(Http.get("https://example.com/api/status"));\n   */\n  function get(url: string, headers?: { [name: string]: string }): string;\n\n  /**\n   * POST \u5B57\u4E32\u672C\u6587\u4E26\u56DE\u50B3\u56DE\u61C9\u672C\u6587\u3002\u9810\u8A2D Content-Type \u70BA application/json\uFF0C\u53EF\u7528 headers \u8986\u84CB\u3002\n   * @example var res = Http.post("https://example.com/hook", JSON.stringify({ msg: "done" }));\n   */\n  function post(url: string, body: string, headers?: { [name: string]: string }): string;\n\n  /**\n   * \u901A\u7528\u8ACB\u6C42\uFF0C\u56DE\u50B3 {status, body, headers}\u3002options \u4E0D\u662F\u7269\u4EF6\u4E1F\u4F8B\u5916\u3002\n   * @example var r = Http.request({ method: "PUT", url: "https://example.com/x", body: "{}", headers: { "Content-Type": "application/json" } }); if (r.status !== 200) { console.warn(r.status); }\n   */\n  function request(options: HttpRequestOptions): HttpResponse;\n}\n\n/**\n * \u8A08\u6642\u3002\u4E00\u822C\u8ACB\u7528\u5168\u57DF sleep\uFF08\u53EF\u8F03\u5FEB\u88AB\u505C\u6B62\uFF09\u3002\n */\ndeclare namespace Timer {\n  /**\n   * \u540C\u6B65\u7761 ms \u6BEB\u79D2\uFF0C\u4E00\u6B21\u7761\u5B8C\uFF0C\u671F\u9593\u6309\u505C\u6B62\u8981\u7B49\u7761\u5B8C\u624D\u751F\u6548\u3002<= 0 \u7ACB\u5373\u8FD4\u56DE\u3002\u5EFA\u8B70\u6539\u7528\u5168\u57DF sleep\u3002\n   * @example Timer.sleep(200);\n   */\n  function sleep(ms: number): void;\n}\n\n/**\n * \u8173\u672C\u672C\u8EAB\u7684\u63A7\u5236\u3002\n */\ndeclare namespace Script {\n  /**\n   * \u4F7F\u7528\u8005\u662F\u5426\u5DF2\u8981\u6C42\u505C\u6B62\u3002\u9577\u8FF4\u5708\u8ACB\u5BEB while (!Script.shouldStop())\uFF0Ccatch \u88E1\u4E5F\u8981\u5148\u6AA2\u67E5\u5B83\u3002\n   * @example while (!Script.shouldStop()) { Touch.tap({ x: 540, y: 1200 }); sleep(1000); }\n   */\n  function shouldStop(): boolean;\n\n  /**\n   * \u5728\u540C\u4E00\u500B\u57F7\u884C\u74B0\u5883\u88E1\u57F7\u884C\u4E00\u6BB5 JS \u5B57\u4E32\uFF08\u5171\u7528\u5168\u57DF\u8B8A\u6578\uFF09\u3002\u8A9E\u6CD5\u6216\u57F7\u884C\u932F\u8AA4\u4E1F\u4F8B\u5916\u3002\n   * @example Script.run(File.read("/sdcard/Scripts/helpers.js"));\n   */\n  function run(code: string): void;\n\n  /**\n   * \u56DE\u5831\u4E00\u7B46\u9664\u932F\u6B65\u9A5F\uFF08JSON \u5B57\u4E32\uFF09\u7D66\u9023\u7DDA\u4E2D\u7684\u6AA2\u8996\u7AEF\uFF1B\u6C92\u6709\u6AA2\u8996\u7AEF\u6642\u7576\u6210\u4E00\u822C log\u3002\u4E00\u822C\u8173\u672C\u7528 console.log \u5373\u53EF\u3002\n   * @example Script.report(JSON.stringify({ step: "tap", x: 540, y: 1200 }));\n   */\n  function report(jsonStep: string): void;\n}\n\n/**\n * log \u8F38\u51FA\uFF1A\u591A\u500B\u53C3\u6578\u4EE5\u7A7A\u767D\u9023\u63A5\u3002\u7269\u4EF6\u8ACB\u5148 JSON.stringify\uFF0C\u5426\u5247\u6703\u5370\u6210 Go \u7684 map \u683C\u5F0F\u3002\n * \u6BCF\u884C\u90FD\u6703\u5373\u6642\u9001\u5230 app\uFF0C\u88DD\u7F6E\u7AEF\u4FDD\u7559\u6700\u8FD1 200 \u884C\uFF08MCP get_script_status \u53EF\u770B\uFF09\u3002\n */\ndeclare namespace console {\n  /**\n   * \u4E00\u822C log\uFF08\u7B49\u7D1A LOG\uFF09\u3002\n   * @example console.log("\u7B2C", 3, "\u8F2A\u5B8C\u6210");\n   */\n  function log(...args: any[]): void;\n\n  /**\n   * \u932F\u8AA4 log\uFF08\u7B49\u7D1A ERROR\uFF09\uFF0C\u4E0D\u6703\u4E2D\u65B7\u8173\u672C\u3002\n   * @example console.error("\u627E\u4E0D\u5230\u6309\u9215");\n   */\n  function error(...args: any[]): void;\n\n  /**\n   * \u8B66\u544A log\uFF08\u7B49\u7D1A WARN\uFF09\u3002\n   * @example console.warn("\u91CD\u8A66\u7B2C 2 \u6B21");\n   */\n  function warn(...args: any[]): void;\n\n  /**\n   * \u8CC7\u8A0A log\uFF08\u7B49\u7D1A INFO\uFF09\u3002\n   * @example console.info("\u958B\u59CB\u81EA\u52D5\u8D70\u8DEF");\n   */\n  function info(...args: any[]): void;\n}\n\n/**\n * \u6A21\u64EC GPS \u4F4D\u7F6E\u3002\u6C92\u6709\u300C\u8B80\u53D6\u76EE\u524D\u4F4D\u7F6E\u300D\u7684\u51FD\u5F0F\uFF1B\u76F8\u5C0D\u79FB\u52D5\u6703\u5F9E\u88DD\u7F6E\u76EE\u524D\u7684\u6A21\u64EC\u4F4D\u7F6E\u7B97\u8D77\u3002\n */\ndeclare namespace GPS {\n  /**\n   * \u77AC\u79FB\u5230\u6307\u5B9A\u7D93\u7DEF\u5EA6\uFF08\u5EA6\uFF09\u3002altitude \u9810\u8A2D 0\uFF08\u516C\u5C3A\uFF09\u3001accuracy \u9810\u8A2D 10\uFF08\u516C\u5C3A\uFF09\u3002\n   * \u5C11\u65BC\u5169\u500B\u53C3\u6578\u3001\u4E0D\u662F\u6578\u5B57\u6216\u8D85\u51FA \xB190 / \xB1180 \u4E1F\u4F8B\u5916\u3002\u6CE8\u610F\u7E8C\u8DD1\u6642\u6703\u518D\u77AC\u79FB\u4E00\u6B21\u3002\n   * @example GPS.set(25.033964, 121.564468);\n   */\n  function set(latitude: number, longitude: number, altitude?: number, accuracy?: number): void;\n\n  /**\n   * \u76F8\u5C0D\u79FB\u52D5\u7D93\u7DEF\u5EA6\u5DEE\uFF08\u5EA6\uFF09\u3002\u5C11\u65BC\u5169\u500B\u53C3\u6578\u6216\u4E0D\u662F\u6578\u5B57\u4E1F\u4F8B\u5916\u3002\n   * @example GPS.move(0.0001, 0);\n   */\n  function move(deltaLatitude: number, deltaLongitude: number): void;\n\n  /**\n   * \u76F8\u5C0D\u79FB\u52D5\u516C\u5C3A\u6578\uFF1AdeltaX \u5F80\u6771\uFF08\u8CA0\u70BA\u897F\uFF09\u3001deltaY \u5F80\u5317\uFF08\u8CA0\u70BA\u5357\uFF09\u3002\n   * currentLatitude \u662F\u76EE\u524D\u5927\u7D04\u7DEF\u5EA6\uFF08\u5EA6\uFF09\uFF0C\u7528\u4F86\u63DB\u7B97\u7D93\u5EA6\uFF0C\u9810\u8A2D 0\uFF08\u8D64\u9053\uFF09\u2014\u2014\u4E0D\u7D66\u7684\u8A71\u6771\u897F\u5411\u8DDD\u96E2\u5728\u9AD8\u7DEF\u5EA6\u6703\u504F\u5927\uFF0C\n   * \u4F8B\u5982\u53F0\u5317\uFF08\u7D04 25 \u5EA6\uFF09\u6703\u591A\u7D04 10%\u3002\u5C11\u65BC\u5169\u500B\u53C3\u6578\u6216\u4E0D\u662F\u6578\u5B57\u4E1F\u4F8B\u5916\u3002\n   * @example GPS.moveMeters(1.4, 0, 25.03);\n   */\n  function moveMeters(deltaX: number, deltaY: number, currentLatitude?: number): void;\n}\n\n/**\n * \u865B\u64EC\u74B0\u5883\u611F\u6E2C\u5668\uFF08\u52A0\u901F\u5EA6\u8A08\u57FA\u6E96\u3001\u9640\u87BA\u5100\u3001\u78C1\u529B\u8A08\u3001\u5149\u7DDA\u3001\u8DDD\u96E2\u3001\u6C23\u58D3\u3001\u6EAB\u5EA6\u3001\u6FD5\u5EA6\uFF09\u3002\n * \u5931\u6557\uFF08\u578B\u5225\u932F\u3001\u8D85\u51FA\u7BC4\u570D\u3001\u88DD\u7F6E\u4E0D\u652F\u63F4\uFF09\u90FD\u4E1F\u4F8B\u5916\u3002\n */\ndeclare namespace Sensors {\n  /**\n   * \u4FEE\u6539\u90E8\u5206\u611F\u6E2C\u5668\u503C\uFF08\u53EA\u6539\u6709\u7D66\u7684\u6B04\u4F4D\uFF09\u3002\u7BC4\u570D\u898B SensorUpdate\u3002\u4E0D\u662F\u7269\u4EF6\u6216\u503C\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * @example Sensors.set({ heading: 90, light: 50 });\n   */\n  function set(values: SensorUpdate): void;\n\n  /**\n   * \u8B80\u76EE\u524D\u6240\u6709\u611F\u6E2C\u5668\u7684\u503C\u3002\n   * @example var v = Sensors.get(); console.log(v.light);\n   */\n  function get(): SensorValues;\n\n  /**\n   * \u5168\u90E8\u56DE\u5230\u9810\u8A2D\u503C\uFF08\u540C Sensors.set({reset: true})\uFF09\u3002\n   * @example Sensors.reset();\n   */\n  function reset(): void;\n}\n\n/**\n * \u865B\u64EC\u93E1\u982D\uFF08app \u958B\u76F8\u6A5F\u6642\u770B\u5230\u7684\u756B\u9762\uFF09\u3002camera \u53C3\u6578\u70BA "back" | "front" | "both"\u3002\n * \u53C3\u6578\u932F\u8AA4\u3001\u8B80\u4E0D\u5230\u5716\u3001\u88DD\u7F6E\u6C92\u6709\u865B\u64EC\u93E1\u982D\u90FD\u4E1F\u4F8B\u5916\u3002\n */\ndeclare namespace Camera {\n  /**\n   * \u8B93\u93E1\u982D\u986F\u793A\u4E00\u5F35 JPEG/PNG \u5716\uFF08\u6700\u5927 20MB\uFF09\uFF0C\u76F4\u5230 Camera.clear \u6216\u5207\u5230\u5373\u6642\u5F71\u50CF\u3002\n   * camera \u9810\u8A2D "both"\u3002\u6210\u529F\u56DE true\u3002\u6A94\u6848\u4E0D\u6703\u88AB\u522A\u9664\u3002\n   * @example Camera.setImage("/sdcard/poc/qrcode.png", "back");\n   */\n  function setImage(path: string, camera?: string): boolean;\n\n  /**\n   * \u93E1\u982D\u56DE\u5230\u9810\u8A2D logo \u756B\u9762\u3002camera \u9810\u8A2D "both"\u3002\n   * @example Camera.clear();\n   */\n  function clear(camera?: string): void;\n\n  /**\n   * \u662F\u5426\u6709 app \u6B63\u958B\u8457\u9019\u9846\u93E1\u982D\u3002camera \u53EA\u80FD\u662F "back" \u6216 "front"\uFF0C\u5426\u5247\u4E1F\u4F8B\u5916\u3002\n   * @example if (Camera.isOpen("back")) { console.log("\u76F8\u6A5F\u958B\u8457"); }\n   */\n  function isOpen(camera: string): boolean;\n\n  /**\n   * \u5169\u9846\u93E1\u982D\u7684\u72C0\u614B\u3002\n   * @example var st = Camera.state(); console.log(st.back.source);\n   */\n  function state(): CameraStates;\n}\n\n/**\n * \u524D\u666F app \u67E5\u8A62\u8207\u555F\u52D5\u3002pkg \u662F Android package name\uFF0C\u5FC5\u9808\u7B26\u5408 /^[A-Za-z0-9_.]+$/\uFF0C\n * \u5426\u5247\uFF08\u542B\u4E0D\u662F\u5B57\u4E32\uFF09launch / isInstalled / ensure \u4E1F\u4F8B\u5916\u300CApp.<\u51FD\u5F0F>: invalid package name\u300D\u3002\n * App.current \u4E0D\u6536\u53C3\u6578\u3002\u5176\u4ED6\u5931\u6557\uFF08\u6C92\u88DD\u3001\u555F\u52D5\u5931\u6557\u3001\u53D6\u4E0D\u5230\u524D\u666F\uFF09\u4E0D\u4E1F\u4F8B\u5916\uFF0C\u56DE false \u6216 ""\u3002\n */\ndeclare namespace App {\n  /**\n   * \u76EE\u524D\u524D\u666F\uFF08resumed\uFF09app \u7684 package name\uFF1B\u53D6\u4E0D\u5230\u56DE ""\u3002\n   * @example var pkg = App.current(); console.log("\u524D\u666F\uFF1A" + pkg);\n   */\n  function current(): string;\n\n  /**\n   * \u7528\u684C\u9762\u5716\u793A\u540C\u4E00\u500B\u5165\u53E3\uFF08launcher activity\uFF09\u555F\u52D5 app\u3002\u6C92\u5B89\u88DD\u6216\u555F\u52D5\u5931\u6557\u56DE false\uFF1Bpkg \u683C\u5F0F\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * \u4E0D\u6703\u7B49 app \u771F\u7684\u958B\u597D\uFF0C\u8981\u7B49\u8ACB\u7528 App.ensure\u3002\n   * @example App.launch("com.nianticlabs.pokemongo");\n   */\n  function launch(pkg: string): boolean;\n\n  /**\n   * app \u662F\u5426\u5DF2\u5B89\u88DD\uFF08pm path\uFF09\u3002pkg \u683C\u5F0F\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * @example if (!App.isInstalled("com.android.chrome")) { console.warn("\u6C92\u88DD Chrome"); }\n   */\n  function isInstalled(pkg: string): boolean;\n\n  /**\n   * \u78BA\u4FDD pkg \u5728\u524D\u666F\uFF1A\u4E0D\u5728\u524D\u666F\u5C31\u555F\u52D5\uFF0C\u518D\u6BCF\u9694\u4E00\u5C0F\u6BB5\u6642\u9593\u6AA2\u67E5\uFF0C\u6700\u591A\u7B49 waitMs\uFF08\u9810\u8A2D 15000ms\uFF09\uFF1B\n   * \u7B49\u5F85\u4E2D\u4F7F\u7528\u8005\u6309\u505C\u6B62\u6703\u63D0\u65E9\u8FD4\u56DE\u3002waitMs \u8CA0\u6578\u7576 0\u3002\u56DE\u50B3\u7D50\u675F\u6642 pkg \u662F\u5426\u5728\u524D\u666F\u3002pkg \u683C\u5F0F\u4E0D\u5408\u6CD5\u4E1F\u4F8B\u5916\u3002\n   * \u9069\u5408\u6BCF\u8F2A\u547C\u53EB\u4E00\u6B21\uFF0Capp \u9583\u9000\u6703\u88AB\u81EA\u52D5\u91CD\u958B\u3002\n   * @example if (!App.ensure("com.nianticlabs.pokemongo", 20000)) { console.warn("app \u6C92\u6709\u958B\u8D77\u4F86"); }\n   */\n  function ensure(pkg: string, waitMs?: number): boolean;\n}\n\n/*\n * ==== SAMPLES BEGIN ====\n *\n * \u4EE5\u4E0B\u662F\u5B8C\u6574\u7BC4\u4F8B\uFF0C\u5168\u90E8\u662F ES5\uFF0C\u800C\u4E14\u53EF\u4EE5\u5B89\u5168\u5730\u300C\u5F9E\u982D\u518D\u8DD1\u4E00\u6B21\u300D\uFF08\u7E8C\u8DD1\uFF09\u3002\n * \u7BC4\u4F8B\u7A0B\u5F0F\u78BC\u76F4\u63A5\u5BEB\u5728\u9019\u500B\u8A3B\u89E3\u88E1\uFF08\u884C\u9996\u6C92\u6709 " * "\uFF09\uFF0C\u5169\u689D\u5206\u9694\u7DDA\u4E4B\u9593\u53EF\u6574\u6BB5\u8907\u88FD\u6210\u4E00\u652F .js\u3002\n * \uFF08\u7BC4\u4F8B\u5167\u53EA\u7528 // \u8A3B\u89E3\uFF0C\u4E0D\u80FD\u51FA\u73FE\u5340\u584A\u8A3B\u89E3\u7684\u7D50\u5C3E\u7B26\u865F\u3002\uFF09\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 (a) \u81EA\u52D5\u8D70\u8DEF\uFF08GPS \u7E5E\u5708 + App.ensure \u4FDD\u6301 app \u5728\u524D\u666F\uFF1B\u4F86\u56DE\uFF0F\u96A8\u6A5F\u6F2B\u6B65\u540C\u4E00\u5957\u5BEB\u6CD5\uFF09\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n// ==== AUTO-WALK SAMPLE BEGIN ====\n// \u9019\u6BB5\u7531 apps/app/src/lib/scripts/autoWalk.ts \u7522\u751F\uFF08square\u3001200 m\u30015 km/h\u3001\u4FDD\u6301\u524D\u666F app\uFF09\uFF0C\n// app \u7684\u300C\u81EA\u52D5\u8D70\u8DEF\u300D\u9001\u51FA\u7684\u5C31\u662F\u540C\u4E00\u5957\u5BEB\u6CD5\uFF1B\u6539\u7522\u751F\u5668\u6642\u8981\u4E00\u8D77\u66F4\u65B0\u9019\u88E1\u3002\n// \u81EA\u52D5\u8D70\u8DEF\uFF1A\u7E5E\u5708\uFF08\u6B63\u65B9\u5F62\uFF09\uFF0C200 \u516C\u5C3A\uFF0C5 km/h\n// \u6BCF\u79D2\u8D70\u4E00\u6B65\uFF08GPS.moveMeters\uFF09\uFF0C\u6309\u300C\u505C\u6B62\u300D\u6216 Script.shouldStop() \u70BA\u771F\u6642\u7D50\u675F\u3002\n// \u53EF\u4EE5\u5B89\u5168\u5730\u5F9E\u982D\u518D\u8DD1\u4E00\u6B21\uFF1A\u5BB9\u5668\u91CD\u958B\u5F8C\u8173\u672C\u6703\u81EA\u52D5\u7E8C\u8DD1\uFF0C\u5F9E\u7576\u4E0B\u7684\u4F4D\u7F6E\u91CD\u65B0\u958B\u59CB\u8D70\u3002\n\nvar RANGE_M = 200;            // \u6B63\u65B9\u5F62\u7684\u908A\u9577\uFF08\u516C\u5C3A\uFF09\nvar SPEED_KMH = 5;            // \u901F\u5EA6\uFF08km/h\uFF09\uFF1BPok\xE9mon GO \u5B75\u86CB\u4E0A\u9650\u7D04 10.5\nvar STEP_M = SPEED_KMH / 3.6; // \u6BCF\u79D2\u8D70\u5E7E\u516C\u5C3A\nvar lat = 25.0339;            // \u76EE\u524D\u7DEF\u5EA6\uFF1A\u628A\u6771\u897F\u5411\u7684\u516C\u5C3A\u63DB\u7B97\u6210\u7D93\u5EA6\u7528\uFF0C\u908A\u8D70\u908A\u66F4\u65B0\n\n// \u958B\u59CB\u6642\u8A18\u4E0B\u524D\u666F\u7684 app\uFF1B\u4E4B\u5F8C\u5B9A\u671F\u78BA\u8A8D\u5B83\u9084\u5728\u524D\u666F\uFF0C\u9583\u9000\u6216\u88AB\u5207\u8D70\u5C31\u91CD\u65B0\u6253\u958B\u3002\n// \u53D6\u4E0D\u5230\uFF08\u7A7A\u5B57\u4E32\uFF09\u5C31\u4E0D\u6AA2\u67E5\u3002\nvar pkg = App.current();\n\n// \u671D (dirX, dirY) \u65B9\u5411\u8D70 meters \u516C\u5C3A\uFF1A\u6BCF\u79D2\u4E00\u6B65\uFF0C\u6BCF\u6B65 STEP_M \u516C\u5C3A\u3002\n// dirX\uFF1A1 = \u6771\u3001-1 = \u897F\uFF1BdirY\uFF1A1 = \u5317\u3001-1 = \u5357\u3002\nfunction walk(dirX, dirY, meters) {\n  var left = meters;\n  // \u5269\u4E0D\u5230 1 \u516C\u5206\u5C31\u7B97\u8D70\u5B8C\uFF08\u907F\u958B\u5C0F\u6578\u76F8\u6E1B\u7684\u8AA4\u5DEE\uFF09\n  while (left > 0.01 && !Script.shouldStop()) {\n    var d = Math.min(STEP_M, left);\n    GPS.moveMeters(dirX * d, dirY * d, lat);\n    lat += (dirY * d) / 111320; // \u6BCF 1 \u5EA6\u7DEF\u5EA6\u7D04 111320 \u516C\u5C3A\n    left -= d;\n    sleep(1000);\n  }\n}\n\nvar lap = 0;\nwhile (!Script.shouldStop()) {\n  if (pkg) App.ensure(pkg); // \u6BCF\u5708\u78BA\u8A8D\u4E00\u6B21\u524D\u666F app\n  walk(1, 0, RANGE_M);  // \u5F80\u6771\n  walk(0, 1, RANGE_M);  // \u5F80\u5317\n  walk(-1, 0, RANGE_M); // \u5F80\u897F\n  walk(0, -1, RANGE_M); // \u5F80\u5357\uFF0C\u56DE\u5230\u8D77\u9EDE\n  if (Script.shouldStop()) break;\n  lap++;\n  console.log("\u81EA\u52D5\u8D70\u8DEF\uFF1A\u7B2C " + lap + " \u5708");\n}\n// ==== AUTO-WALK SAMPLE END ====\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 (b) \u9EDE\u64CA\u8FF4\u5708\uFF1A\u6BCF 2 \u79D2\u9EDE\u756B\u9762\u4E2D\u592E\uFF0C\u9EDE 100 \u6B21\u6216\u88AB\u505C\u6B62\u70BA\u6B62 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\nvar size = Screen.size();\nvar center = { x: Math.round(size.width / 2), y: Math.round(size.height / 2) };\nvar count = 0;\nwhile (count < 100 && !Script.shouldStop()) {\n  Touch.tap(center);\n  count++;\n  if (count % 10 === 0) {\n    console.log("\u5DF2\u9EDE " + count + " \u6B21");\n  }\n  sleep(2000);\n}\nconsole.log("\u9EDE\u64CA\u7D50\u675F\uFF0C\u5171 " + count + " \u6B21");\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 (c) \u627E\u5716\u518D\u9EDE\uFF1A\u622A\u5716 \u2192 \u627E\u6A23\u677F \u2192 \u9EDE\u4E2D\u5FC3 \u2192 \u91CB\u653E\u5F71\u50CF \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\n// \u6A23\u677F\u5716\u4E8B\u5148\u653E\u5728 /sdcard/poc/ok-button.png\uFF08\u5F9E\u540C\u4E00\u53F0\u624B\u6A5F\u7684\u622A\u5716\u88C1\u4E0B\u4F86\uFF0C\u89E3\u6790\u5EA6\u624D\u6703\u4E00\u81F4\uFF09\nvar TEMPLATE_PATH = "/sdcard/poc/ok-button.png";\nvar THRESHOLD = 0.85;        // ccoeffNormed \u5206\u6578\u9580\u6ABB\nvar tpl = Image.load(TEMPLATE_PATH);\nvar tplSize = Image.size(tpl);\ntry {\n  var found = false;\n  for (var tries = 0; tries < 30 && !found && !Script.shouldStop(); tries++) {\n    var shot = Screen.capture();\n    try {\n      var m = Image.findTemplate(shot, tpl);\n      if (m.score >= THRESHOLD) {\n        // m.x, m.y \u662F\u5DE6\u4E0A\u89D2\uFF0C\u9EDE\u4E2D\u5FC3\u8981\u52A0\u4E0A\u6A23\u677F\u4E00\u534A\u5BEC\u9AD8\n        Touch.tap({ x: m.x + Math.round(tplSize.width / 2), y: m.y + Math.round(tplSize.height / 2) });\n        console.log("\u9EDE\u5230\u4E86\uFF0Cscore=" + m.score.toFixed(3));\n        found = true;\n      }\n    } finally {\n      Image.release(shot);\n    }\n    if (!found) {\n      sleep(1000);\n    }\n  }\n  if (!found) {\n    console.warn("30 \u6B21\u90FD\u6C92\u627E\u5230\u6309\u9215");\n  }\n} finally {\n  Image.release(tpl);\n}\n *\n * \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500 (d) \u53EF\u5B89\u5168\u505C\u6B62\u7684\u9577\u8FF4\u5708\uFF1A\u6309\u4F4F\u62D6\u66F3\u6642\u88AB\u505C\u6B62\u4E5F\u4E00\u5B9A\u6703\u653E\u958B\u624B\u6307 \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n *\nvar s = Screen.size();\nvar from = { x: Math.round(s.width * 0.3), y: Math.round(s.height * 0.7) };\nvar to = { x: Math.round(s.width * 0.7), y: Math.round(s.height * 0.7) };\nvar rounds = 0;\nwhile (!Script.shouldStop()) {\n  var pressed = false;\n  try {\n    Touch.down(from);\n    pressed = true;\n    for (var k = 1; k <= 20; k++) {\n      Touch.move({ x: from.x + Math.round((to.x - from.x) * k / 20), y: from.y }, 30);\n    }\n    sleep(500);\n  } catch (e) {\n    // \u505C\u6B62\u4E5F\u6703\u88AB catch \u63A5\u5230\uFF1A\u5148\u78BA\u8A8D\u4E0D\u662F\u505C\u6B62\uFF0C\u518D\u7576\u4E00\u822C\u932F\u8AA4\u8655\u7406\n    if (Script.shouldStop()) {\n      throw e;\n    }\n    console.warn("\u672C\u8F2A\u5931\u6557\uFF1A" + e);\n  } finally {\n    if (pressed) {\n      Touch.up(to);\n    }\n  }\n  rounds++;\n  if (rounds % 10 === 0) {\n    console.log("\u5DF2\u5B8C\u6210 " + rounds + " \u8F2A");\n  }\n  sleep(1000);\n}\n *\n * ==== SAMPLES END ====\n */\n';
+  } else {
+    cached2 = readFileSync(new URL("../../assets/poc-script-api.d.ts", import.meta.url), "utf8");
+  }
+  return cached2;
+}
+
 // src/tools/script.ts
 var DEFAULT_LOG_WINDOW_MS = 3e3;
+var DEFAULT_STATUS_LINES = 50;
+var END_REASON_TEXT = {
+  finished: "finished normally",
+  stopped: "stopped",
+  error: "ended with an error",
+  replaced: "replaced by another script"
+};
+function formatScriptStatus(st, lines, now = Date.now()) {
+  const out = [];
+  const iso2 = (ms) => new Date(ms).toISOString();
+  const label = st.name ? `"${st.name}"` : "(unnamed)";
+  if (st.isRunning) {
+    const mins = Math.max(0, Math.round((now - st.startedAt) / 6e4));
+    out.push(`Running: ${label}${st.path ? ` (${st.path})` : ""}, started ${iso2(st.startedAt)} (~${mins} min ago).`);
+  } else if (st.startedAt) {
+    const why = END_REASON_TEXT[st.endReason] ?? (st.endReason || "ended");
+    out.push(`Not running. Last script ${label}${st.path ? ` (${st.path})` : ""} ${why}` + (st.endedAt ? ` at ${iso2(st.endedAt)}` : "") + ".");
+    if (st.error) out.push(`Error: ${st.error}`);
+  } else {
+    out.push("Not running. No script has run since the device service started.");
+  }
+  out.push(st.autorun ? "Resume: on \u2014 it will be re-run from the top after a device/service restart." : "Resume: off.");
+  const logLines = lines > 0 ? (st.logs ?? []).slice(-lines) : [];
+  if (logLines.length) {
+    out.push(`Last ${logLines.length} log line(s):`);
+    for (const l of logLines) out.push(`${iso2(l.ts)} [${l.level}] ${l.message}`);
+  } else if (lines > 0) {
+    out.push("No log lines.");
+  }
+  return out.join("\n");
+}
 function registerScriptTools(ctx) {
   const { server, connection, logs } = ctx;
   if (ctx.allow("run_script", { scope: "script", mutates: true })) {
@@ -29126,10 +29460,16 @@ function registerScriptTools(ctx) {
       "run_script",
       {
         title: "Run an automation script",
-        description: "Run an automation script on the device. WARNING: arbitrary code with full automation privileges.\nThe engine is Otto, ES5 only: no arrow functions, template literals, Promise, async/await, Map, Set, spread or destructuring \u2014 they fail to parse. Use var, function() {} and string concatenation. Output appears in get_logs.",
+        description: "Run an automation script on the device. WARNING: arbitrary code with full automation privileges.\nCall get_script_api first: it returns the complete API reference (every module, function, unit and a set of full samples). The engine is Otto, ES5 only: no arrow functions, template literals, let/const, Promise, async/await, Map, Set, spread or destructuring \u2014 they fail to parse. Use var, function() {} and string concatenation.\nGive either `content` (source to run) or `path` (a .js already on the device). To keep a script, write_file it to /sdcard/Scripts/<name>.js and run it by path; list saved scripts with list_dir /sdcard/Scripts. Starting a script stops the one already running. A running script survives disconnects and is re-run from the top after a device/service restart, until stop_script. Check it with get_script_status.",
         inputSchema: {
           device_id: deviceIdSchema,
-          content: external_exports.string().describe("ES5 JavaScript source to run directly."),
+          content: external_exports.string().optional().describe("ES5 JavaScript source to run directly. Exactly one of content / path."),
+          path: external_exports.string().optional().describe(
+            "Absolute path of a .js file on the device, e.g. /sdcard/Scripts/walk.js. Exactly one of content / path."
+          ),
+          name: external_exports.string().max(80).optional().describe(
+            "Display name shown in the app while it runs (content only; a file uses its file name)."
+          ),
           collect_logs_ms: external_exports.number().int().min(0).max(6e4).optional().describe(
             `How long to wait and collect script output, in ms. Default ${DEFAULT_LOG_WINDOW_MS}. Use 0 to start the script and return immediately.`
           )
@@ -29137,26 +29477,38 @@ function registerScriptTools(ctx) {
         annotations: { destructiveHint: true }
       },
       wrapTool(ctx, "run_script", async (args) => {
-        if (!args.content) {
-          throw new Error("content is required.");
+        const hasContent = typeof args.content === "string" && args.content.length > 0;
+        const hasPath = typeof args.path === "string" && args.path.length > 0;
+        if (hasContent === hasPath) {
+          throw new Error("Provide exactly one of content or path.");
+        }
+        if (hasPath && !/\.js$/i.test(args.path)) {
+          throw new Error("path must point to a .js file, e.g. /sdcard/Scripts/walk.js.");
         }
         const deviceId = await connection.resolveDeviceId(args.device_id);
         const client = await connection.acquire(deviceId);
         const sinceSeq = logs.lastSeq;
-        client.script.runContent(args.content);
+        let started;
+        if (hasPath) {
+          const status = await client.script.runDeviceFile(args.path);
+          started = `Script "${status.name || args.path}" started from ${args.path}.`;
+        } else {
+          client.script.runContent(args.content, args.name || void 0);
+          started = args.name ? `Script "${args.name}" started.` : "Script started.";
+        }
         const window = args.collect_logs_ms ?? DEFAULT_LOG_WINDOW_MS;
         if (window === 0) {
-          return textResult("Script started. Use get_logs to read its output.");
+          return textResult(`${started} Use get_script_status to follow it.`);
         }
         await new Promise((r) => setTimeout(r, window));
         const collected = logs.query({ source: "device", sinceSeq });
         if (collected.length === 0) {
           return textResult(
-            `Script started; no output in the first ${window}ms. It may still be running \u2014 check get_logs.`
+            `${started} No output in the first ${window}ms. It may still be running \u2014 check get_script_status.`
           );
         }
         return textResult(
-          `Script output (${collected.length} line(s)):
+          `${started} Output (${collected.length} line(s)):
 ` + collected.map((e) => `[${e.level}] ${e.message}`).join("\n")
         );
       })
@@ -29167,7 +29519,7 @@ function registerScriptTools(ctx) {
       "stop_script",
       {
         title: "Stop the running script",
-        description: "Stop whatever automation script is currently running on the device.",
+        description: "Stop whatever automation script is currently running on the device. It also clears the resume record, so the script will not restart after a device/service restart.",
         inputSchema: { device_id: deviceIdSchema }
       },
       wrapTool(ctx, "stop_script", async (args) => {
@@ -29176,6 +29528,48 @@ function registerScriptTools(ctx) {
         client.script.stop();
         return textResult("Stop requested.");
       })
+    );
+  }
+  if (ctx.allow("get_script_status", { scope: "script", mutates: false })) {
+    server.registerTool(
+      "get_script_status",
+      {
+        title: "Get script status",
+        description: "Whether a script is running on the device, its name, when it started, how the last one ended (finished / stopped / error / replaced) and its recent log lines. The device keeps the last 200 lines, including those printed while nobody was connected.",
+        inputSchema: {
+          device_id: deviceIdSchema,
+          lines: external_exports.number().int().min(0).max(200).optional().describe(`How many recent log lines to include (newest last). Default ${DEFAULT_STATUS_LINES}.`)
+        },
+        annotations: { readOnlyHint: true }
+      },
+      wrapTool(ctx, "get_script_status", async (args) => {
+        const deviceId = await connection.resolveDeviceId(args.device_id);
+        const client = await connection.acquire(deviceId);
+        let status;
+        try {
+          status = await client.script.status();
+        } catch (err) {
+          if (/timeout/i.test(String(err?.message))) {
+            throw new Error(
+              "The device did not answer getScriptStatus \u2014 its service is too old for script status. Use get_logs for script output instead."
+            );
+          }
+          throw err;
+        }
+        return textResult(formatScriptStatus(status, args.lines ?? DEFAULT_STATUS_LINES));
+      })
+    );
+  }
+  if (ctx.allow("get_script_api", { mutates: false })) {
+    server.registerTool(
+      "get_script_api",
+      {
+        title: "Get the script API reference",
+        description: "Return the complete reference for on-device automation scripts as a TypeScript declaration file: every global module (Screen, Touch, Key, GPS, App, Image, File, Http, Script, \u2026) with JSDoc and an example per function, ES5 rules, how to write stoppable loops, resume-after-restart semantics, and full samples at the end. Read it before writing a script for run_script.",
+        inputSchema: {},
+        annotations: { readOnlyHint: true }
+      },
+      wrapTool(ctx, "get_script_api", async () => textResult(scriptApiText()))
     );
   }
   if (ctx.allow("set_location", { scope: "gps", mutates: true })) {
@@ -29297,7 +29691,7 @@ function registerScriptTools(ctx) {
 
 // src/server.ts
 var SERVER_NAME = "phoneoncloud";
-var SERVER_VERSION = "0.4.1";
+var SERVER_VERSION = "0.4.3";
 var CORE_TOOLS = /* @__PURE__ */ new Set([
   "screenshot",
   "get_screen_size",
@@ -29326,9 +29720,14 @@ var READ_ONLY_TOOLS = /* @__PURE__ */ new Set([
   // endpoint refuses them.
   "get_guide",
   "list_guides",
+  // 腳本：只看狀態與 API 文件，不執行。
+  "get_script_status",
+  "get_script_api",
   "list_devices",
   "get_logs",
-  "get_connection_status"
+  "get_connection_status",
+  // Reads device boot/readiness from the backend; never changes anything.
+  "get_device_status"
 ]);
 function buildInstructions(config2, auth = new StaticToken(config2.token)) {
   const info = inspectToken(auth.current());
@@ -29344,7 +29743,7 @@ function buildInstructions(config2, auth = new StaticToken(config2.token)) {
     "",
     "- The first call can take 40 seconds (the device starts its capture pipeline); later calls are fast.",
     `- Closes after ${Math.round(config2.idleTimeoutMs / 6e4)} minutes idle; the next call reconnects.`,
-    "- Scripts run in Otto, ES5 only: no arrow functions, template literals, Promise, async/await, Map, Set, spread or destructuring.",
+    "- Scripts run in Otto, ES5 only: no arrow functions, template literals, Promise, async/await, Map, Set, spread or destructuring. Read `get_script_api` before writing one.",
     "- Tool failed for an unclear reason: `get_connection_status`, then `get_logs`.",
     "- Omit `device_id` unless you mean a device other than the server's default.",
     ""
@@ -29366,8 +29765,8 @@ function buildInstructions(config2, auth = new StaticToken(config2.token)) {
   }
   return lines.join("\n");
 }
-function createAuth(config2, opts = {}) {
-  if (config2.token || config2.localSocket) return new StaticToken(config2.token);
+function createAuth(config2, opts = {}, onDevice = isOnDevice()) {
+  if (onDevice || config2.token || config2.localSocket) return new StaticToken(config2.token);
   return new BrowserLogin({
     env: config2.env,
     apiBase: config2.apiBase,
@@ -29410,11 +29809,13 @@ function buildServer(config2, opts = {}) {
   });
   const ctx = { server, config: config2, auth, connection, signaling, logs, allow, inspector };
   registerMetaTools(ctx);
+  registerPowerTools(ctx);
   registerScreenTools(ctx);
   registerInputTools(ctx);
   registerFileTools(ctx);
   registerScriptTools(ctx);
   registerGuideTools(ctx);
+  registerAdminTools(ctx);
   return { server, connection, logs, inspector, auth };
 }
 
@@ -29541,6 +29942,9 @@ POC_ENV=dev targets the test site; unset means prod.
     return;
   }
   const command = argv[0] && !argv[0].startsWith("-") ? argv[0] : null;
+  if (refusesOnDeviceLogin(argv, isOnDevice())) {
+    throw new ConfigError("poc-mcp on a cloud phone only controls this phone; signing in is disabled here.");
+  }
   if (command === "login" || command === "logout") {
     const config3 = loadConfig(argv.slice(1));
     const auth2 = createAuth({ ...config3, token: "", localSocket: null }, { note });

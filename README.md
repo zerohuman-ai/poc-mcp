@@ -172,8 +172,10 @@ header。
 
 | Tool | 功能 |
 | :--- | :--- |
-| `run_script` | 給 ES5 原始碼（`content`）直接在裝置上執行，並收集幾秒的輸出。 |
-| `stop_script` | 停掉正在跑的腳本。 |
+| `run_script` | 在裝置上執行 ES5 腳本：直接給原始碼（`content`，可加顯示名稱 `name`），或執行裝置上已存的 `.js`（`path`，例如 `/sdcard/Scripts/walk.js`），並收集幾秒的輸出。斷線後腳本繼續跑，裝置重開後會自動續跑。 |
+| `stop_script` | 停掉正在跑的腳本（重開後也不會續跑）。 |
+| `get_script_status` | 是否有腳本在跑、名稱、開始時間、上一支怎麼結束、最近的 log（裝置保留 200 行）。 |
+| `get_script_api` | 完整的腳本 API 介面檔（`poc-script-api.d.ts`）：每個模組、函式和範例，檔尾有完整情境範例。 |
 | `set_location` | 設定絕對的模擬 GPS 座標。 |
 | `move_location` | 以公尺或度數位移模擬座標。 |
 

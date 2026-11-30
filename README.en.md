@@ -186,8 +186,10 @@ screen 100 units of vertical travel covers more of the screen than 100 horizonta
 
 | Tool | What it does |
 | :--- | :--- |
-| `run_script` | Run ES5 JavaScript source (`content`) directly on the device. Collects output for a few seconds. |
-| `stop_script` | Stop the running script. |
+| `run_script` | Run ES5 JavaScript on the device: source (`content`, optional display `name`) or a saved `.js` on the device (`path`, e.g. `/sdcard/Scripts/walk.js`). Collects output for a few seconds. A running script keeps going after you disconnect and is re-run after a device restart. |
+| `stop_script` | Stop the running script (it will not resume after a restart). |
+| `get_script_status` | Is a script running, its name and start time, how the last one ended, and recent log lines (the device keeps 200). |
+| `get_script_api` | The full script API reference (`poc-script-api.d.ts`): every module and function with examples, plus complete samples. |
 | `set_location` | Set an absolute simulated GPS position. |
 | `move_location` | Move the simulated position by metres or degrees. |
 
