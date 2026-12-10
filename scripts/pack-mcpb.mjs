@@ -67,7 +67,7 @@ try {
 await writeFile(
   resolve(staging, "server/package.json"),
   `${JSON.stringify(
-    { name: "phoneoncloud-mcp-server", version: pkg.version, type: "module", private: true, dependencies: runtimeDeps },
+    { name: "cloudphonego-mcp-server", version: pkg.version, type: "module", private: true, dependencies: runtimeDeps },
     null,
     2,
   )}\n`,

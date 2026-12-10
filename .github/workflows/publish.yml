@@ -136,7 +136,7 @@ jobs:
             --notes "**Claude Code**
 
           \`\`\`bash
-          claude mcp add phoneoncloud -- npx -y $PKG --token poc_mcp_… --device <DEVICE_ID>
+          claude mcp add cloudphonego -- npx -y $PKG --token poc_mcp_… --device <DEVICE_ID>
           \`\`\`
 
           **Claude Desktop** — download \`poc-mcp.mcpb\` below and double-click it.

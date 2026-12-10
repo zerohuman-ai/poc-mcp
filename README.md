@@ -1,10 +1,10 @@
-# PhoneOnCloud MCP Server
+# CloudPhone Go MCP Server
 
 讓 Claude Code、Claude Desktop、Codex、Cursor 或任何 MCP 工具直接操控你的雲端
 Android 機器。
 
 截圖與操控指令都是你的電腦與機器之間的 P2P WebRTC 直連，只有一開始建立連線的
-握手會碰到 PhoneOnCloud 的伺服器。
+握手會碰到 CloudPhone Go 的伺服器。
 
 ---
 
@@ -15,7 +15,7 @@ Android 機器。
 ### Claude Code
 
 ```bash
-claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
+claude mcp add cloudphonego -- npx -y @zerohuman-ai/poc-mcp@latest
 ```
 
 ### Codex、Cursor 與其他吃 JSON 設定的工具
@@ -23,7 +23,7 @@ claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
 ```json
 {
   "mcpServers": {
-    "phoneoncloud": {
+    "cloudphonego": {
       "command": "npx",
       "args": ["-y", "@zerohuman-ai/poc-mcp@latest"]
     }
@@ -34,7 +34,7 @@ claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
 Codex 寫在 `~/.codex/config.toml`：
 
 ```toml
-[mcp_servers.phoneoncloud]
+[mcp_servers.cloudphonego]
 command = "npx"
 args = ["-y", "@zerohuman-ai/poc-mcp@latest"]
 ```
@@ -53,8 +53,8 @@ args = ["-y", "@zerohuman-ai/poc-mcp@latest"]
 3. 用你的 CloudPhone Go 帳號登入，確認「要求來自」的電腦名稱和代碼沒錯，按 **允許**。
 4. 回到 AI 工具叫它再試一次。
 
-之後這台電腦會記住登入（存在 `~/.config/phoneoncloud/`，Windows 是
-`%APPDATA%\phoneoncloud\`），有效 90 天，過期會自動再請你登入一次。登入產生的
+之後這台電腦會記住登入（存在 `~/.config/cloudphonego/`，Windows 是
+`%APPDATA%\cloudphonego\`），有效 90 天，過期會自動再請你登入一次。登入產生的
 token 會出現在 **AI / MCP** 面板的清單裡，可以隨時撤銷。
 
 也可以先在終端機登入：`npx -y @zerohuman-ai/poc-mcp@latest login`；
@@ -82,7 +82,7 @@ Token 開頭是 `poc_mcp_`。把它當密碼看：在到期之前，它對你選
 全部權限。
 
 ```bash
-claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest --token poc_mcp_… --device <DEVICE_ID>
+claude mcp add cloudphonego -- npx -y @zerohuman-ai/poc-mcp@latest --token poc_mcp_… --device <DEVICE_ID>
 ```
 
 JSON 設定就是在 `args` 後面加 `"--token", "poc_mcp_…"`。也可以用環境變數
@@ -213,15 +213,15 @@ header。
 
 | 訊息 | 意思與處理 |
 | :--- | :--- |
-| `PhoneOnCloud sign-in required. … <連結>` | 打開連結、登入、按允許，再叫 AI 重試。 |
+| `CloudPhone Go sign-in required. … <連結>` | 打開連結、登入、按允許，再叫 AI 重試。 |
 | `The sign-in request was declined` / `sign-in link expired` | 再呼叫一次，會拿到新的連結。 |
-| `[token_expired] Your PhoneOnCloud MCP token expired on …` | 用 `--token` 時：到 AI / MCP 面板重新產生一個，並更新設定檔。瀏覽器登入的會自動重新登入。 |
+| `[token_expired] Your CloudPhone Go MCP token expired on …` | 用 `--token` 時：到 AI / MCP 面板重新產生一個，並更新設定檔。瀏覽器登入的會自動重新登入。 |
 | `[token_revoked] This token was revoked.` | 已被撤銷，請重新產生。 |
 | `[token_invalid] Malformed token.` | 複製時被截斷了。必須以 `poc_mcp_` 開頭、中間有兩個點。 |
 | `[device_not_running] Device … is stop.` | 先到 dashboard 把機器開起來。 |
 | `[scope_denied] This token does not allow … operations.` | 產生 token 時沒勾這個權限，重新產生一個並勾上。 |
 | `[device_not_found] Device … does not exist or is not yours.` | deviceId 錯了，或 token 綁的是別台。跑 `list_devices` 確認。 |
-| `[network] Cannot reach the PhoneOnCloud backend` | 沒網路，或 proxy 擋了 `*.cloudfunctions.net`。 |
+| `[network] Cannot reach the CloudPhone Go backend` | 沒網路，或 proxy 擋了 `*.cloudfunctions.net`。 |
 | `Handshake-ready timeout … scrcpy is still starting` | 機器接受連線了但擷取管線還在啟動。過幾秒重試。 |
 | `could not establish a peer-to-peer connection` | 網路環境太嚴（公司 VPN、嚴格防火牆）擋掉了 WebRTC。 |
 | `Multiple devices are available; pass device_id explicitly.` | 設 `--device`，或每次呼叫都帶 `device_id`。 |
@@ -238,7 +238,7 @@ stdout 只走 JSON-RPC，不會有別的東西。
   **執行自動化腳本**、**安裝 App**、**讀寫檔案**這三個請取消勾選——這三個加起來
   等於機器的完整控制權。
 - 只想讓 AI 看、不要它動手，就加 `--readonly`。
-- 瀏覽器登入的 token 存在 `~/.config/phoneoncloud/mcp-prod.json`（只有你自己能讀）。
+- 瀏覽器登入的 token 存在 `~/.config/cloudphonego/mcp-prod.json`（只有你自己能讀）。
   登入頁上只在你剛剛自己啟動 AI 工具、代碼也對得上時才按允許。
 - 用 `--token` 時，token 會存在你的 MCP 工具放設定的地方。Claude Desktop 用 OS
   keychain；其他工具可能是專案裡的一個明文檔案。建議用環境變數 `POC_MCP_TOKEN`，

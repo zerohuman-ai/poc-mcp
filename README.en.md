@@ -1,11 +1,11 @@
-# PhoneOnCloud MCP Server
+# CloudPhone Go MCP Server
 
 Control a cloud-hosted Android device from Claude Code, Claude Desktop, Codex,
 Cursor, or any other MCP client.
 
 Screenshots and control commands travel directly between your machine and the
 device over a peer-to-peer WebRTC data channel. Only the initial connection
-handshake touches PhoneOnCloud servers.
+handshake touches CloudPhone Go servers.
 
 ---
 
@@ -16,7 +16,7 @@ Requires **Node.js 18 or newer**.
 ### Claude Code
 
 ```bash
-claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
+claude mcp add cloudphonego -- npx -y @zerohuman-ai/poc-mcp@latest
 ```
 
 ### Codex, Cursor, and other JSON-configured clients
@@ -24,7 +24,7 @@ claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
 ```json
 {
   "mcpServers": {
-    "phoneoncloud": {
+    "cloudphonego": {
       "command": "npx",
       "args": ["-y", "@zerohuman-ai/poc-mcp@latest"]
     }
@@ -35,7 +35,7 @@ claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest
 Codex reads `~/.codex/config.toml`:
 
 ```toml
-[mcp_servers.phoneoncloud]
+[mcp_servers.cloudphonego]
 command = "npx"
 args = ["-y", "@zerohuman-ai/poc-mcp@latest"]
 ```
@@ -56,8 +56,8 @@ double-click it. Leave the token field empty to use browser sign-in.
    under "Requested by", and press **Allow**.
 4. Go back to the AI tool and ask it to try again.
 
-This computer then stays signed in (saved under `~/.config/phoneoncloud/`, or
-`%APPDATA%\phoneoncloud\` on Windows) for 90 days, and asks you to sign in again
+This computer then stays signed in (saved under `~/.config/cloudphonego/`, or
+`%APPDATA%\cloudphonego\` on Windows) for 90 days, and asks you to sign in again
 when that runs out. The token the sign-in created is listed in the **AI / MCP**
 panel, where you can revoke it at any time.
 
@@ -91,7 +91,7 @@ password: it grants whatever permissions you checked, on the devices you
 selected, until it expires.
 
 ```bash
-claude mcp add phoneoncloud -- npx -y @zerohuman-ai/poc-mcp@latest --token poc_mcp_… --device <DEVICE_ID>
+claude mcp add cloudphonego -- npx -y @zerohuman-ai/poc-mcp@latest --token poc_mcp_… --device <DEVICE_ID>
 ```
 
 In JSON configs, append `"--token", "poc_mcp_…"` to `args`. You can also pass
@@ -231,15 +231,15 @@ Start with `get_connection_status`, then `get_logs`.
 
 | Message | Meaning and fix |
 | :--- | :--- |
-| `PhoneOnCloud sign-in required. … <link>` | Open the link, sign in, press Allow, then ask the AI to try again. |
+| `CloudPhone Go sign-in required. … <link>` | Open the link, sign in, press Allow, then ask the AI to try again. |
 | `The sign-in request was declined` / `sign-in link expired` | Call again for a new link. |
-| `[token_expired] Your PhoneOnCloud MCP token expired on …` | With `--token`: create a new token in the AI / MCP panel and update your MCP config. Browser sign-in renews itself. |
+| `[token_expired] Your CloudPhone Go MCP token expired on …` | With `--token`: create a new token in the AI / MCP panel and update your MCP config. Browser sign-in renews itself. |
 | `[token_revoked] This token was revoked.` | Someone revoked it. Create a new one. |
 | `[token_invalid] Malformed token.` | The token was truncated when copied. It must start with `poc_mcp_` and contain two dots. |
 | `[device_not_running] Device … is stop.` | Start the device from the dashboard first. |
 | `[scope_denied] This token does not allow … operations.` | The token was created without that permission. Create a new one with it checked. |
 | `[device_not_found] Device … does not exist or is not yours.` | Wrong device id, or the token is scoped to a different device. Run `list_devices`. |
-| `[network] Cannot reach the PhoneOnCloud backend` | No internet, or a proxy is blocking `*.cloudfunctions.net`. |
+| `[network] Cannot reach the CloudPhone Go backend` | No internet, or a proxy is blocking `*.cloudfunctions.net`. |
 | `Handshake-ready timeout … scrcpy is still starting` | The device accepted the connection but its capture pipeline was still starting. Retry in a few seconds. |
 | `could not establish a peer-to-peer connection` | A restrictive network (corporate VPN, strict firewall) is blocking WebRTC. |
 | `Multiple devices are available; pass device_id explicitly.` | Set `--device`, or pass `device_id` per call. |
@@ -257,7 +257,7 @@ surface it in their logs. Nothing but JSON-RPC goes to stdout.
   apps** and **Read and write files** if the agent does not need them — those
   three amount to full control of the device.
 - Use `--readonly` when you only want the agent to look.
-- A browser sign-in is saved in `~/.config/phoneoncloud/mcp-prod.json`, readable
+- A browser sign-in is saved in `~/.config/cloudphonego/mcp-prod.json`, readable
   only by you. On the sign-in page, press Allow only when you just started the AI
   tool yourself and the code matches.
 - With `--token`, the token is stored wherever your MCP client keeps its config. Claude Desktop
