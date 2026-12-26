@@ -181,6 +181,7 @@ screen 100 units of vertical travel covers more of the screen than 100 horizonta
 | `rename_file` | Rename or move. |
 | `delete_file` | Delete. Not undoable. |
 | `install_apk` | Install an APK already on the device, or upload one from your machine first. Skips the upload when the device already has those exact bytes. |
+| `adb_connect` | Make a phone reachable for the `adb` command line on the computer that runs the MCP server. Returns a local address, `127.0.0.1:5555` by default: run `adb connect` with it, then `adb devices`, `adb shell`, `adb install`, `adb logcat`… Pass `port` to choose another port. For several phones call it once per phone: each gets its own port (5555, 5556, …) and they work at the same time. `adb forward` and `adb reverse` reach any other TCP port. Needs adb installed there. Owner and admins of the phone only. An address closes after 30 minutes without adb traffic; call it again to reopen. |
 
 ### Automation and location
 
@@ -241,7 +242,8 @@ Start with `get_connection_status`, then `get_logs`.
 | `[device_not_found] Device … does not exist or is not yours.` | Wrong device id, or the token is scoped to a different device. Run `list_devices`. |
 | `[network] Cannot reach the CloudPhone Go backend` | No internet, or a proxy is blocking `*.cloudfunctions.net`. |
 | `Handshake-ready timeout … scrcpy is still starting` | The device accepted the connection but its capture pipeline was still starting. Retry in a few seconds. |
-| `could not establish a peer-to-peer connection` | A restrictive network (corporate VPN, strict firewall) is blocking WebRTC. |
+| `could not establish a peer-to-peer connection` | A restrictive network (corporate VPN, strict firewall) is blocking WebRTC. Update to the latest version: it falls back to a relay over TCP 443 by itself. |
+| `Relay unreachable at …:443` | The network blocks UDP and the relay too. Allow outbound TCP 443 to that host, or run the MCP server on another network. |
 | `Multiple devices are available; pass device_id explicitly.` | Set `--device`, or pass `device_id` per call. |
 | `Another client kept winning the connection handshake` | A browser tab is repeatedly connecting to the same device. Close it and retry. |
 

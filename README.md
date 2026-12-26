@@ -167,6 +167,7 @@ header。
 | `rename_file` | 改名或搬移。 |
 | `delete_file` | 刪除，無法復原。 |
 | `install_apk` | 安裝機器上已有的 APK，或先從你的電腦上傳。機器上已有同樣的內容就跳過上傳。 |
+| `adb_connect` | 讓你電腦上的 `adb` 指令連到手機。會給你一個本機位址，預設是 `127.0.0.1:5555`：先跑 `adb connect` 加上這個位址，就能用 `adb devices`、`adb shell`、`adb install`、`adb logcat`⋯⋯。想換 port 就指定 `port`。有好幾台手機就每台各呼叫一次，會分到不同的 port（5555、5556⋯⋯），可以同時用。其他 TCP port 用 `adb forward`、`adb reverse` 轉發。執行 MCP server 的電腦要先裝好 adb。只有手機的擁有者和管理員能用。30 分鐘沒有 adb 流量會關閉，再呼叫一次就會重開。 |
 
 ### 自動化與定位
 
@@ -223,7 +224,8 @@ header。
 | `[device_not_found] Device … does not exist or is not yours.` | deviceId 錯了，或 token 綁的是別台。跑 `list_devices` 確認。 |
 | `[network] Cannot reach the CloudPhone Go backend` | 沒網路，或 proxy 擋了 `*.cloudfunctions.net`。 |
 | `Handshake-ready timeout … scrcpy is still starting` | 機器接受連線了但擷取管線還在啟動。過幾秒重試。 |
-| `could not establish a peer-to-peer connection` | 網路環境太嚴（公司 VPN、嚴格防火牆）擋掉了 WebRTC。 |
+| `could not establish a peer-to-peer connection` | 網路環境太嚴（公司 VPN、嚴格防火牆）擋掉了 WebRTC。更新到最新版，它會自動改走 TCP 443 的中繼。 |
+| `Relay unreachable at …:443` | 網路擋了 UDP，也連不到中繼。放行對那個主機的 TCP 443，或換一個網路跑 MCP server。 |
 | `Multiple devices are available; pass device_id explicitly.` | 設 `--device`，或每次呼叫都帶 `device_id`。 |
 | `Another client kept winning the connection handshake` | 有瀏覽器分頁在反覆連同一台機器。關掉它再試。 |
 
