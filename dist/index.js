@@ -11658,508 +11658,6 @@ var init_v4 = __esm({
   }
 });
 
-// ../../packages/device-protocol/dist/messages.js
-var require_messages = __commonJS({
-  "../../packages/device-protocol/dist/messages.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.REQUEST_TO_RESPONSE = exports.BROWSER_OUTBOUND_TYPES = exports.BROWSER_ONLY_OUTBOUND_TYPES = exports.ADB_CHANNEL_LABEL = exports.OUTBOUND_TYPES = exports.KEY_UP = exports.KEY_DOWN = exports.TOUCH_MOVE = exports.TOUCH_UP = exports.TOUCH_DOWN = void 0;
-    exports.browserHandlesOutbound = browserHandlesOutbound;
-    exports.TOUCH_DOWN = 0;
-    exports.TOUCH_UP = 1;
-    exports.TOUCH_MOVE = 2;
-    exports.KEY_DOWN = 0;
-    exports.KEY_UP = 1;
-    exports.OUTBOUND_TYPES = [
-      "ping",
-      "batch",
-      "touch",
-      "swipe",
-      "keycode",
-      "text",
-      "scroll",
-      "back",
-      "home",
-      "recent",
-      "rotate",
-      "screenOn",
-      "disconnect",
-      "runScriptContent",
-      "runScriptContentChunk",
-      "runScriptFile",
-      "stopScript",
-      "getScriptStatus",
-      "requestKeyframe",
-      "getImage",
-      "getScreenSize",
-      "getVersion",
-      "getSystemStats",
-      "getScreenColor",
-      "listDir",
-      "readFile",
-      "writeFile",
-      "writeFileChunk",
-      "renameFile",
-      "deleteFile",
-      "gps",
-      "gpsDelta",
-      "sensors",
-      "cameraSetImage",
-      "cameraClear",
-      "cameraLive",
-      "cameraGetState",
-      "vinputState",
-      "vinputConnect",
-      "vinputDisconnect",
-      "vinputEvents",
-      "screenRecordStart",
-      "screenRecordStop",
-      "screenRecordGetState",
-      "checkApkExists",
-      "installApk",
-      "aiEnvStatus",
-      "aiList",
-      "aiStart",
-      "aiInput",
-      "aiResize",
-      "aiStop",
-      "aiAttach",
-      "aiRunGuide",
-      "aiGuideStop",
-      "otaCheck",
-      "otaApplyNow",
-      "setVideoQuality",
-      "shell",
-      "adbStart"
-    ];
-    exports.ADB_CHANNEL_LABEL = "adb";
-    exports.BROWSER_ONLY_OUTBOUND_TYPES = ["browserGetState", "browserSet"];
-    exports.BROWSER_OUTBOUND_TYPES = [
-      "ping",
-      "disconnect",
-      "batch",
-      "requestKeyframe",
-      "getVersion",
-      "getSystemStats",
-      "getScreenSize",
-      "touch",
-      "swipe",
-      "scroll",
-      "keycode",
-      "text",
-      "back",
-      "setVideoQuality",
-      ...exports.BROWSER_ONLY_OUTBOUND_TYPES
-    ];
-    function browserHandlesOutbound(message) {
-      if (!exports.BROWSER_OUTBOUND_TYPES.includes(message.type))
-        return false;
-      if (message.type === "batch")
-        return message.data.messages.every(browserHandlesOutbound);
-      return true;
-    }
-    exports.REQUEST_TO_RESPONSE = {
-      ping: "pong",
-      getImage: "getImageResponse",
-      getScreenSize: "getScreenSizeResponse",
-      getVersion: "getVersionResponse",
-      getSystemStats: "getSystemStatsResponse",
-      getScreenColor: "getScreenColorResponse",
-      listDir: "listDirResponse",
-      readFile: "readFileResponse",
-      writeFile: "writeFileResponse",
-      renameFile: "renameFileResponse",
-      deleteFile: "deleteFileResponse",
-      checkApkExists: "checkApkExistsResponse",
-      installApk: "installApkResponse",
-      cameraSetImage: "cameraSetImageResponse",
-      cameraGetState: "cameraState",
-      vinputState: "vinputState",
-      vinputConnect: "vinputState",
-      vinputDisconnect: "vinputState",
-      screenRecordStart: "screenRecordState",
-      screenRecordStop: "screenRecordState",
-      screenRecordGetState: "screenRecordState",
-      aiEnvStatus: "aiEnvStatusResponse",
-      aiList: "aiListResponse",
-      aiStart: "aiStarted",
-      aiRunGuide: "aiGuideProgress",
-      otaCheck: "otaCheckResponse",
-      otaApplyNow: "otaApplyNowResponse",
-      shell: "shellResponse",
-      adbStart: "adbStartResponse",
-      runScriptFile: "scriptStatus",
-      getScriptStatus: "scriptStatus",
-      browserGetState: "browserState",
-      browserSet: "browserState"
-    };
-  }
-});
-
-// ../../packages/device-protocol/dist/responses.js
-var require_responses = __commonJS({
-  "../../packages/device-protocol/dist/responses.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-  }
-});
-
-// ../../packages/device-protocol/dist/keycodes.js
-var require_keycodes = __commonJS({
-  "../../packages/device-protocol/dist/keycodes.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.KEYCODE_ESCAPE = exports.KEYCODE_TAB = exports.KEYCODE_DEL = exports.KEYCODE_ENTER = exports.KEYCODE_POWER = exports.KEYCODE_VOLUME_DOWN = exports.KEYCODE_VOLUME_UP = exports.KEYCODE_RECENT = exports.KEYCODE_HOME = exports.KEYCODE_BACK = void 0;
-    exports.KEYCODE_BACK = 4;
-    exports.KEYCODE_HOME = 3;
-    exports.KEYCODE_RECENT = 187;
-    exports.KEYCODE_VOLUME_UP = 24;
-    exports.KEYCODE_VOLUME_DOWN = 25;
-    exports.KEYCODE_POWER = 26;
-    exports.KEYCODE_ENTER = 66;
-    exports.KEYCODE_DEL = 67;
-    exports.KEYCODE_TAB = 61;
-    exports.KEYCODE_ESCAPE = 111;
-  }
-});
-
-// ../../packages/device-protocol/dist/signaling.js
-var require_signaling = __commonJS({
-  "../../packages/device-protocol/dist/signaling.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.H265_CODEC_PARAMS = exports.ICE_SERVERS = exports.OFFER_PATCH_FIELD_PATHS = exports.CLIENT_SIGNALING = exports.SIGNALING = void 0;
-    exports.encodeSessionDescription = encodeSessionDescription2;
-    exports.decodeSessionDescription = decodeSessionDescription2;
-    exports.buildOfferPatchBody = buildOfferPatchBody;
-    exports.parseRemoteInfoDoc = parseRemoteInfoDoc;
-    function toBase64(s) {
-      if (typeof Buffer !== "undefined") {
-        return Buffer.from(s).toString("base64");
-      }
-      const bytes = new TextEncoder().encode(s);
-      let binary = "";
-      for (let i = 0; i < bytes.length; i++) {
-        binary += String.fromCharCode(bytes[i]);
-      }
-      return btoa(binary);
-    }
-    function fromBase64(b64) {
-      if (typeof Buffer !== "undefined") {
-        return Buffer.from(b64, "base64").toString("utf8");
-      }
-      const binary = atob(b64);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i++) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      return new TextDecoder().decode(bytes);
-    }
-    function encodeSessionDescription2(desc) {
-      return toBase64(JSON.stringify(desc));
-    }
-    function decodeSessionDescription2(b64) {
-      const decoded = fromBase64(b64);
-      try {
-        const parsed = JSON.parse(decoded);
-        if (parsed && typeof parsed === "object" && typeof parsed.sdp === "string") {
-          return { type: String(parsed.type), sdp: parsed.sdp };
-        }
-      } catch {
-      }
-      return { type: "answer", sdp: decoded };
-    }
-    exports.SIGNALING = {
-      COLLECTION: "v1_remote_infos",
-      FIELD_CLIENT_SESSION: "clientSession",
-      FIELD_SERVER_SESSION: "serverSession",
-      FIELD_CLIENT_TIMESTAMP: "clientTimestamp",
-      FIELD_UPDATED_AT: "updatedAt",
-      POLL_INTERVAL_MS: 1e3,
-      POLL_MAX_ATTEMPTS: 30,
-      CLIENT_SESSION_EXPIRY_MS: 4e4
-    };
-    exports.CLIENT_SIGNALING = {
-      SUBCOLLECTION: "clients",
-      FIELD_DEVICE_API_VERSION: "deviceApiVersion",
-      FIELD_PRESENCE: "presence",
-      PER_CLIENT_MIN_VERSION: 2
-    };
-    exports.OFFER_PATCH_FIELD_PATHS = [
-      exports.SIGNALING.FIELD_CLIENT_SESSION,
-      exports.SIGNALING.FIELD_SERVER_SESSION,
-      exports.SIGNALING.FIELD_CLIENT_TIMESTAMP,
-      exports.SIGNALING.FIELD_UPDATED_AT
-    ];
-    function buildOfferPatchBody(offerB64, clientTimestamp, nowIso) {
-      return {
-        fields: {
-          clientSession: { stringValue: offerB64 },
-          serverSession: { stringValue: "" },
-          clientTimestamp: { integerValue: String(clientTimestamp) },
-          updatedAt: { timestampValue: nowIso }
-        }
-      };
-    }
-    function parseRemoteInfoDoc(doc) {
-      const fields = doc?.fields ?? {};
-      const serverSession = fields?.serverSession?.stringValue ?? "";
-      const clientTimestamp = parseInt(fields?.clientTimestamp?.integerValue || "0", 10);
-      return { serverSession, clientTimestamp };
-    }
-    exports.ICE_SERVERS = [{ urls: "stun:stun.cloudflare.com:3478" }];
-    exports.H265_CODEC_PARAMS = {
-      mimeType: "video/H265",
-      clockRate: 9e4,
-      payloadType: 96,
-      rtcpFeedback: [
-        { type: "nack" },
-        { type: "nack", parameter: "pli" },
-        { type: "goog-remb" }
-      ],
-      parameters: ""
-    };
-  }
-});
-
-// ../../packages/device-protocol/dist/batch.js
-var require_batch = __commonJS({
-  "../../packages/device-protocol/dist/batch.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.BATCH_EXCLUDED_TYPES = exports.AGGREGATED_TYPES = void 0;
-    exports.AGGREGATED_TYPES = /* @__PURE__ */ new Set(["touch", "scroll"]);
-    exports.BATCH_EXCLUDED_TYPES = /* @__PURE__ */ new Set([
-      "batch",
-      "disconnect",
-      "gps",
-      "gpsDelta",
-      "aiStart",
-      "aiStop",
-      "aiRunGuide",
-      "aiGuideStop",
-      "vinputConnect",
-      "vinputDisconnect",
-      "shell",
-      "adbStart"
-    ]);
-  }
-});
-
-// ../../packages/device-protocol/dist/chunks.js
-var require_chunks = __commonJS({
-  "../../packages/device-protocol/dist/chunks.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.ChunkAssembler = void 0;
-    var ChunkAssembler = class {
-      chunks = null;
-      total = 0;
-      received = 0;
-      /**
-       * 加入一段。收齊回 join 結果字串；未收齊或越界回 null。
-       * @param index 這一段的序號
-       * @param total 總段數（以第一個看到的 chunk 為準初始化）
-       * @param piece 這一段的內容
-       */
-      add(index, total, piece) {
-        if (this.chunks === null) {
-          this.chunks = new Array(total);
-          this.total = total;
-        }
-        if (!Number.isInteger(index) || index < 0 || index >= this.chunks.length) {
-          return null;
-        }
-        if (this.chunks[index] === void 0) {
-          this.chunks[index] = piece;
-          this.received++;
-        }
-        if (this.received === this.total) {
-          return this.chunks.join("");
-        }
-        return null;
-      }
-    };
-    exports.ChunkAssembler = ChunkAssembler;
-  }
-});
-
-// ../../packages/device-protocol/dist/env.js
-var require_env = __commonJS({
-  "../../packages/device-protocol/dist/env.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.DEFAULT_ENV = exports.ENV_PROFILES = void 0;
-    exports.resolveEnv = resolveEnv2;
-    exports.ENV_PROFILES = {
-      dev: {
-        firebaseProjectId: "phoneoncloud-prd",
-        firebaseApiKey: "AIzaSyBsXOh8EIW76QD4iGkyXeivmkIG4X58E40",
-        backendBaseUrl: "https://asia-east1-phoneoncloud-prd.cloudfunctions.net",
-        frontendUrl: "https://dev-app.cloudphonego.com"
-      },
-      prod: {
-        firebaseProjectId: "cloudphonego-prod",
-        firebaseApiKey: "AIzaSyDPpPXoPV5yyLtcbZZU1dkp3HMrtdkTLVc",
-        backendBaseUrl: "https://asia-east1-cloudphonego-prod.cloudfunctions.net",
-        frontendUrl: "https://app.cloudphonego.com"
-      }
-    };
-    exports.DEFAULT_ENV = "dev";
-    function resolveEnv2(value, source = "env") {
-      if (value === void 0 || value === "")
-        return exports.DEFAULT_ENV;
-      if (value === "dev" || value === "prod")
-        return value;
-      throw new Error(`Invalid ${source} ${JSON.stringify(value)}: expected "dev" or "prod" (or unset for ${exports.DEFAULT_ENV})`);
-    }
-  }
-});
-
-// ../../packages/device-protocol/dist/vinput.js
-var require_vinput = __commonJS({
-  "../../packages/device-protocol/dist/vinput.js"(exports) {
-    "use strict";
-    Object.defineProperty(exports, "__esModule", { value: true });
-    exports.VINPUT_KEY_CODES = exports.VINPUT_MAX_EVENTS_PER_SECOND = exports.VINPUT_MAX_EVENTS_PER_MESSAGE = void 0;
-    exports.VINPUT_MAX_EVENTS_PER_MESSAGE = 64;
-    exports.VINPUT_MAX_EVENTS_PER_SECOND = 1e3;
-    exports.VINPUT_KEY_CODES = [
-      "KeyA",
-      "KeyB",
-      "KeyC",
-      "KeyD",
-      "KeyE",
-      "KeyF",
-      "KeyG",
-      "KeyH",
-      "KeyI",
-      "KeyJ",
-      "KeyK",
-      "KeyL",
-      "KeyM",
-      "KeyN",
-      "KeyO",
-      "KeyP",
-      "KeyQ",
-      "KeyR",
-      "KeyS",
-      "KeyT",
-      "KeyU",
-      "KeyV",
-      "KeyW",
-      "KeyX",
-      "KeyY",
-      "KeyZ",
-      "Digit0",
-      "Digit1",
-      "Digit2",
-      "Digit3",
-      "Digit4",
-      "Digit5",
-      "Digit6",
-      "Digit7",
-      "Digit8",
-      "Digit9",
-      "F1",
-      "F2",
-      "F3",
-      "F4",
-      "F5",
-      "F6",
-      "F7",
-      "F8",
-      "F9",
-      "F10",
-      "F11",
-      "F12",
-      "Escape",
-      "Tab",
-      "CapsLock",
-      "ShiftLeft",
-      "ShiftRight",
-      "ControlLeft",
-      "ControlRight",
-      "AltLeft",
-      "AltRight",
-      "MetaLeft",
-      "MetaRight",
-      "Space",
-      "Enter",
-      "Backspace",
-      "Delete",
-      "Insert",
-      "Home",
-      "End",
-      "PageUp",
-      "PageDown",
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-      "Minus",
-      "Equal",
-      "BracketLeft",
-      "BracketRight",
-      "Backslash",
-      "Semicolon",
-      "Quote",
-      "Backquote",
-      "Comma",
-      "Period",
-      "Slash",
-      "Numpad0",
-      "Numpad1",
-      "Numpad2",
-      "Numpad3",
-      "Numpad4",
-      "Numpad5",
-      "Numpad6",
-      "Numpad7",
-      "Numpad8",
-      "Numpad9",
-      "NumpadAdd",
-      "NumpadSubtract",
-      "NumpadMultiply",
-      "NumpadDivide",
-      "NumpadDecimal",
-      "NumpadEnter"
-    ];
-  }
-});
-
-// ../../packages/device-protocol/dist/index.js
-var require_dist = __commonJS({
-  "../../packages/device-protocol/dist/index.js"(exports) {
-    "use strict";
-    var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o, m2, k2, k22) {
-      if (k22 === void 0) k22 = k2;
-      var desc = Object.getOwnPropertyDescriptor(m2, k2);
-      if (!desc || ("get" in desc ? !m2.__esModule : desc.writable || desc.configurable)) {
-        desc = { enumerable: true, get: function() {
-          return m2[k2];
-        } };
-      }
-      Object.defineProperty(o, k22, desc);
-    }) : (function(o, m2, k2, k22) {
-      if (k22 === void 0) k22 = k2;
-      o[k22] = m2[k2];
-    }));
-    var __exportStar = exports && exports.__exportStar || function(m2, exports2) {
-      for (var p2 in m2) if (p2 !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p2)) __createBinding(exports2, m2, p2);
-    };
-    Object.defineProperty(exports, "__esModule", { value: true });
-    __exportStar(require_messages(), exports);
-    __exportStar(require_responses(), exports);
-    __exportStar(require_keycodes(), exports);
-    __exportStar(require_signaling(), exports);
-    __exportStar(require_batch(), exports);
-    __exportStar(require_chunks(), exports);
-    __exportStar(require_env(), exports);
-    __exportStar(require_vinput(), exports);
-  }
-});
-
 // ../../packages/device-client-node/dist/emitter.js
 var require_emitter = __commonJS({
   "../../packages/device-client-node/dist/emitter.js"(exports) {
@@ -12985,6 +12483,508 @@ var require_videoPipeline = __commonJS({
   }
 });
 
+// ../../packages/device-protocol/dist/messages.js
+var require_messages = __commonJS({
+  "../../packages/device-protocol/dist/messages.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.REQUEST_TO_RESPONSE = exports.BROWSER_OUTBOUND_TYPES = exports.BROWSER_ONLY_OUTBOUND_TYPES = exports.ADB_CHANNEL_LABEL = exports.OUTBOUND_TYPES = exports.KEY_UP = exports.KEY_DOWN = exports.TOUCH_MOVE = exports.TOUCH_UP = exports.TOUCH_DOWN = void 0;
+    exports.browserHandlesOutbound = browserHandlesOutbound;
+    exports.TOUCH_DOWN = 0;
+    exports.TOUCH_UP = 1;
+    exports.TOUCH_MOVE = 2;
+    exports.KEY_DOWN = 0;
+    exports.KEY_UP = 1;
+    exports.OUTBOUND_TYPES = [
+      "ping",
+      "batch",
+      "touch",
+      "swipe",
+      "keycode",
+      "text",
+      "scroll",
+      "back",
+      "home",
+      "recent",
+      "rotate",
+      "screenOn",
+      "disconnect",
+      "runScriptContent",
+      "runScriptContentChunk",
+      "runScriptFile",
+      "stopScript",
+      "getScriptStatus",
+      "requestKeyframe",
+      "getImage",
+      "getScreenSize",
+      "getVersion",
+      "getSystemStats",
+      "getScreenColor",
+      "listDir",
+      "readFile",
+      "writeFile",
+      "writeFileChunk",
+      "renameFile",
+      "deleteFile",
+      "gps",
+      "gpsDelta",
+      "sensors",
+      "cameraSetImage",
+      "cameraClear",
+      "cameraLive",
+      "cameraGetState",
+      "vinputState",
+      "vinputConnect",
+      "vinputDisconnect",
+      "vinputEvents",
+      "screenRecordStart",
+      "screenRecordStop",
+      "screenRecordGetState",
+      "checkApkExists",
+      "installApk",
+      "aiEnvStatus",
+      "aiList",
+      "aiStart",
+      "aiInput",
+      "aiResize",
+      "aiStop",
+      "aiAttach",
+      "aiRunGuide",
+      "aiGuideStop",
+      "otaCheck",
+      "otaApplyNow",
+      "setVideoQuality",
+      "shell",
+      "adbStart"
+    ];
+    exports.ADB_CHANNEL_LABEL = "adb";
+    exports.BROWSER_ONLY_OUTBOUND_TYPES = ["browserGetState", "browserSet"];
+    exports.BROWSER_OUTBOUND_TYPES = [
+      "ping",
+      "disconnect",
+      "batch",
+      "requestKeyframe",
+      "getVersion",
+      "getSystemStats",
+      "getScreenSize",
+      "touch",
+      "swipe",
+      "scroll",
+      "keycode",
+      "text",
+      "back",
+      "setVideoQuality",
+      ...exports.BROWSER_ONLY_OUTBOUND_TYPES
+    ];
+    function browserHandlesOutbound(message) {
+      if (!exports.BROWSER_OUTBOUND_TYPES.includes(message.type))
+        return false;
+      if (message.type === "batch")
+        return message.data.messages.every(browserHandlesOutbound);
+      return true;
+    }
+    exports.REQUEST_TO_RESPONSE = {
+      ping: "pong",
+      getImage: "getImageResponse",
+      getScreenSize: "getScreenSizeResponse",
+      getVersion: "getVersionResponse",
+      getSystemStats: "getSystemStatsResponse",
+      getScreenColor: "getScreenColorResponse",
+      listDir: "listDirResponse",
+      readFile: "readFileResponse",
+      writeFile: "writeFileResponse",
+      renameFile: "renameFileResponse",
+      deleteFile: "deleteFileResponse",
+      checkApkExists: "checkApkExistsResponse",
+      installApk: "installApkResponse",
+      cameraSetImage: "cameraSetImageResponse",
+      cameraGetState: "cameraState",
+      vinputState: "vinputState",
+      vinputConnect: "vinputState",
+      vinputDisconnect: "vinputState",
+      screenRecordStart: "screenRecordState",
+      screenRecordStop: "screenRecordState",
+      screenRecordGetState: "screenRecordState",
+      aiEnvStatus: "aiEnvStatusResponse",
+      aiList: "aiListResponse",
+      aiStart: "aiStarted",
+      aiRunGuide: "aiGuideProgress",
+      otaCheck: "otaCheckResponse",
+      otaApplyNow: "otaApplyNowResponse",
+      shell: "shellResponse",
+      adbStart: "adbStartResponse",
+      runScriptFile: "scriptStatus",
+      getScriptStatus: "scriptStatus",
+      browserGetState: "browserState",
+      browserSet: "browserState"
+    };
+  }
+});
+
+// ../../packages/device-protocol/dist/responses.js
+var require_responses = __commonJS({
+  "../../packages/device-protocol/dist/responses.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+  }
+});
+
+// ../../packages/device-protocol/dist/keycodes.js
+var require_keycodes = __commonJS({
+  "../../packages/device-protocol/dist/keycodes.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.KEYCODE_ESCAPE = exports.KEYCODE_TAB = exports.KEYCODE_DEL = exports.KEYCODE_ENTER = exports.KEYCODE_POWER = exports.KEYCODE_VOLUME_DOWN = exports.KEYCODE_VOLUME_UP = exports.KEYCODE_RECENT = exports.KEYCODE_HOME = exports.KEYCODE_BACK = void 0;
+    exports.KEYCODE_BACK = 4;
+    exports.KEYCODE_HOME = 3;
+    exports.KEYCODE_RECENT = 187;
+    exports.KEYCODE_VOLUME_UP = 24;
+    exports.KEYCODE_VOLUME_DOWN = 25;
+    exports.KEYCODE_POWER = 26;
+    exports.KEYCODE_ENTER = 66;
+    exports.KEYCODE_DEL = 67;
+    exports.KEYCODE_TAB = 61;
+    exports.KEYCODE_ESCAPE = 111;
+  }
+});
+
+// ../../packages/device-protocol/dist/signaling.js
+var require_signaling = __commonJS({
+  "../../packages/device-protocol/dist/signaling.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.H265_CODEC_PARAMS = exports.ICE_SERVERS = exports.OFFER_PATCH_FIELD_PATHS = exports.CLIENT_SIGNALING = exports.SIGNALING = void 0;
+    exports.encodeSessionDescription = encodeSessionDescription2;
+    exports.decodeSessionDescription = decodeSessionDescription2;
+    exports.buildOfferPatchBody = buildOfferPatchBody;
+    exports.parseRemoteInfoDoc = parseRemoteInfoDoc;
+    function toBase64(s) {
+      if (typeof Buffer !== "undefined") {
+        return Buffer.from(s).toString("base64");
+      }
+      const bytes = new TextEncoder().encode(s);
+      let binary = "";
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+    function fromBase64(b64) {
+      if (typeof Buffer !== "undefined") {
+        return Buffer.from(b64, "base64").toString("utf8");
+      }
+      const binary = atob(b64);
+      const bytes = new Uint8Array(binary.length);
+      for (let i = 0; i < binary.length; i++) {
+        bytes[i] = binary.charCodeAt(i);
+      }
+      return new TextDecoder().decode(bytes);
+    }
+    function encodeSessionDescription2(desc) {
+      return toBase64(JSON.stringify(desc));
+    }
+    function decodeSessionDescription2(b64) {
+      const decoded = fromBase64(b64);
+      try {
+        const parsed = JSON.parse(decoded);
+        if (parsed && typeof parsed === "object" && typeof parsed.sdp === "string") {
+          return { type: String(parsed.type), sdp: parsed.sdp };
+        }
+      } catch {
+      }
+      return { type: "answer", sdp: decoded };
+    }
+    exports.SIGNALING = {
+      COLLECTION: "v1_remote_infos",
+      FIELD_CLIENT_SESSION: "clientSession",
+      FIELD_SERVER_SESSION: "serverSession",
+      FIELD_CLIENT_TIMESTAMP: "clientTimestamp",
+      FIELD_UPDATED_AT: "updatedAt",
+      POLL_INTERVAL_MS: 1e3,
+      POLL_MAX_ATTEMPTS: 30,
+      CLIENT_SESSION_EXPIRY_MS: 4e4
+    };
+    exports.CLIENT_SIGNALING = {
+      SUBCOLLECTION: "clients",
+      FIELD_DEVICE_API_VERSION: "deviceApiVersion",
+      FIELD_PRESENCE: "presence",
+      PER_CLIENT_MIN_VERSION: 2
+    };
+    exports.OFFER_PATCH_FIELD_PATHS = [
+      exports.SIGNALING.FIELD_CLIENT_SESSION,
+      exports.SIGNALING.FIELD_SERVER_SESSION,
+      exports.SIGNALING.FIELD_CLIENT_TIMESTAMP,
+      exports.SIGNALING.FIELD_UPDATED_AT
+    ];
+    function buildOfferPatchBody(offerB64, clientTimestamp, nowIso) {
+      return {
+        fields: {
+          clientSession: { stringValue: offerB64 },
+          serverSession: { stringValue: "" },
+          clientTimestamp: { integerValue: String(clientTimestamp) },
+          updatedAt: { timestampValue: nowIso }
+        }
+      };
+    }
+    function parseRemoteInfoDoc(doc) {
+      const fields = doc?.fields ?? {};
+      const serverSession = fields?.serverSession?.stringValue ?? "";
+      const clientTimestamp = parseInt(fields?.clientTimestamp?.integerValue || "0", 10);
+      return { serverSession, clientTimestamp };
+    }
+    exports.ICE_SERVERS = [{ urls: "stun:stun.cloudflare.com:3478" }];
+    exports.H265_CODEC_PARAMS = {
+      mimeType: "video/H265",
+      clockRate: 9e4,
+      payloadType: 96,
+      rtcpFeedback: [
+        { type: "nack" },
+        { type: "nack", parameter: "pli" },
+        { type: "goog-remb" }
+      ],
+      parameters: ""
+    };
+  }
+});
+
+// ../../packages/device-protocol/dist/batch.js
+var require_batch = __commonJS({
+  "../../packages/device-protocol/dist/batch.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.BATCH_EXCLUDED_TYPES = exports.AGGREGATED_TYPES = void 0;
+    exports.AGGREGATED_TYPES = /* @__PURE__ */ new Set(["touch", "scroll"]);
+    exports.BATCH_EXCLUDED_TYPES = /* @__PURE__ */ new Set([
+      "batch",
+      "disconnect",
+      "gps",
+      "gpsDelta",
+      "aiStart",
+      "aiStop",
+      "aiRunGuide",
+      "aiGuideStop",
+      "vinputConnect",
+      "vinputDisconnect",
+      "shell",
+      "adbStart"
+    ]);
+  }
+});
+
+// ../../packages/device-protocol/dist/chunks.js
+var require_chunks = __commonJS({
+  "../../packages/device-protocol/dist/chunks.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.ChunkAssembler = void 0;
+    var ChunkAssembler = class {
+      chunks = null;
+      total = 0;
+      received = 0;
+      /**
+       * 加入一段。收齊回 join 結果字串；未收齊或越界回 null。
+       * @param index 這一段的序號
+       * @param total 總段數（以第一個看到的 chunk 為準初始化）
+       * @param piece 這一段的內容
+       */
+      add(index, total, piece) {
+        if (this.chunks === null) {
+          this.chunks = new Array(total);
+          this.total = total;
+        }
+        if (!Number.isInteger(index) || index < 0 || index >= this.chunks.length) {
+          return null;
+        }
+        if (this.chunks[index] === void 0) {
+          this.chunks[index] = piece;
+          this.received++;
+        }
+        if (this.received === this.total) {
+          return this.chunks.join("");
+        }
+        return null;
+      }
+    };
+    exports.ChunkAssembler = ChunkAssembler;
+  }
+});
+
+// ../../packages/device-protocol/dist/env.js
+var require_env = __commonJS({
+  "../../packages/device-protocol/dist/env.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.DEFAULT_ENV = exports.ENV_PROFILES = void 0;
+    exports.resolveEnv = resolveEnv2;
+    exports.ENV_PROFILES = {
+      dev: {
+        firebaseProjectId: "phoneoncloud-prd",
+        firebaseApiKey: "AIzaSyBsXOh8EIW76QD4iGkyXeivmkIG4X58E40",
+        backendBaseUrl: "https://asia-east1-phoneoncloud-prd.cloudfunctions.net",
+        frontendUrl: "https://dev-app.cloudphonego.com"
+      },
+      prod: {
+        firebaseProjectId: "cloudphonego-prod",
+        firebaseApiKey: "AIzaSyDPpPXoPV5yyLtcbZZU1dkp3HMrtdkTLVc",
+        backendBaseUrl: "https://asia-east1-cloudphonego-prod.cloudfunctions.net",
+        frontendUrl: "https://app.cloudphonego.com"
+      }
+    };
+    exports.DEFAULT_ENV = "dev";
+    function resolveEnv2(value, source = "env") {
+      if (value === void 0 || value === "")
+        return exports.DEFAULT_ENV;
+      if (value === "dev" || value === "prod")
+        return value;
+      throw new Error(`Invalid ${source} ${JSON.stringify(value)}: expected "dev" or "prod" (or unset for ${exports.DEFAULT_ENV})`);
+    }
+  }
+});
+
+// ../../packages/device-protocol/dist/vinput.js
+var require_vinput = __commonJS({
+  "../../packages/device-protocol/dist/vinput.js"(exports) {
+    "use strict";
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.VINPUT_KEY_CODES = exports.VINPUT_MAX_EVENTS_PER_SECOND = exports.VINPUT_MAX_EVENTS_PER_MESSAGE = void 0;
+    exports.VINPUT_MAX_EVENTS_PER_MESSAGE = 64;
+    exports.VINPUT_MAX_EVENTS_PER_SECOND = 1e3;
+    exports.VINPUT_KEY_CODES = [
+      "KeyA",
+      "KeyB",
+      "KeyC",
+      "KeyD",
+      "KeyE",
+      "KeyF",
+      "KeyG",
+      "KeyH",
+      "KeyI",
+      "KeyJ",
+      "KeyK",
+      "KeyL",
+      "KeyM",
+      "KeyN",
+      "KeyO",
+      "KeyP",
+      "KeyQ",
+      "KeyR",
+      "KeyS",
+      "KeyT",
+      "KeyU",
+      "KeyV",
+      "KeyW",
+      "KeyX",
+      "KeyY",
+      "KeyZ",
+      "Digit0",
+      "Digit1",
+      "Digit2",
+      "Digit3",
+      "Digit4",
+      "Digit5",
+      "Digit6",
+      "Digit7",
+      "Digit8",
+      "Digit9",
+      "F1",
+      "F2",
+      "F3",
+      "F4",
+      "F5",
+      "F6",
+      "F7",
+      "F8",
+      "F9",
+      "F10",
+      "F11",
+      "F12",
+      "Escape",
+      "Tab",
+      "CapsLock",
+      "ShiftLeft",
+      "ShiftRight",
+      "ControlLeft",
+      "ControlRight",
+      "AltLeft",
+      "AltRight",
+      "MetaLeft",
+      "MetaRight",
+      "Space",
+      "Enter",
+      "Backspace",
+      "Delete",
+      "Insert",
+      "Home",
+      "End",
+      "PageUp",
+      "PageDown",
+      "ArrowUp",
+      "ArrowDown",
+      "ArrowLeft",
+      "ArrowRight",
+      "Minus",
+      "Equal",
+      "BracketLeft",
+      "BracketRight",
+      "Backslash",
+      "Semicolon",
+      "Quote",
+      "Backquote",
+      "Comma",
+      "Period",
+      "Slash",
+      "Numpad0",
+      "Numpad1",
+      "Numpad2",
+      "Numpad3",
+      "Numpad4",
+      "Numpad5",
+      "Numpad6",
+      "Numpad7",
+      "Numpad8",
+      "Numpad9",
+      "NumpadAdd",
+      "NumpadSubtract",
+      "NumpadMultiply",
+      "NumpadDivide",
+      "NumpadDecimal",
+      "NumpadEnter"
+    ];
+  }
+});
+
+// ../../packages/device-protocol/dist/index.js
+var require_dist = __commonJS({
+  "../../packages/device-protocol/dist/index.js"(exports) {
+    "use strict";
+    var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o, m2, k2, k22) {
+      if (k22 === void 0) k22 = k2;
+      var desc = Object.getOwnPropertyDescriptor(m2, k2);
+      if (!desc || ("get" in desc ? !m2.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m2[k2];
+        } };
+      }
+      Object.defineProperty(o, k22, desc);
+    }) : (function(o, m2, k2, k22) {
+      if (k22 === void 0) k22 = k2;
+      o[k22] = m2[k2];
+    }));
+    var __exportStar = exports && exports.__exportStar || function(m2, exports2) {
+      for (var p2 in m2) if (p2 !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p2)) __createBinding(exports2, m2, p2);
+    };
+    Object.defineProperty(exports, "__esModule", { value: true });
+    __exportStar(require_messages(), exports);
+    __exportStar(require_responses(), exports);
+    __exportStar(require_keycodes(), exports);
+    __exportStar(require_signaling(), exports);
+    __exportStar(require_batch(), exports);
+    __exportStar(require_chunks(), exports);
+    __exportStar(require_env(), exports);
+    __exportStar(require_vinput(), exports);
+  }
+});
+
 // ../../packages/device-client-node/dist/signaling.js
 var require_signaling2 = __commonJS({
   "../../packages/device-client-node/dist/signaling.js"(exports) {
@@ -13099,6 +13099,190 @@ var require_signaling2 = __commonJS({
   }
 });
 
+// ../../packages/device-client-node/dist/proxy.js
+var require_proxy = __commonJS({
+  "../../packages/device-client-node/dist/proxy.js"(exports) {
+    "use strict";
+    var __createBinding = exports && exports.__createBinding || (Object.create ? (function(o, m2, k2, k22) {
+      if (k22 === void 0) k22 = k2;
+      var desc = Object.getOwnPropertyDescriptor(m2, k2);
+      if (!desc || ("get" in desc ? !m2.__esModule : desc.writable || desc.configurable)) {
+        desc = { enumerable: true, get: function() {
+          return m2[k2];
+        } };
+      }
+      Object.defineProperty(o, k22, desc);
+    }) : (function(o, m2, k2, k22) {
+      if (k22 === void 0) k22 = k2;
+      o[k22] = m2[k2];
+    }));
+    var __setModuleDefault = exports && exports.__setModuleDefault || (Object.create ? (function(o, v2) {
+      Object.defineProperty(o, "default", { enumerable: true, value: v2 });
+    }) : function(o, v2) {
+      o["default"] = v2;
+    });
+    var __importStar = exports && exports.__importStar || /* @__PURE__ */ (function() {
+      var ownKeys = function(o) {
+        ownKeys = Object.getOwnPropertyNames || function(o2) {
+          var ar = [];
+          for (var k2 in o2) if (Object.prototype.hasOwnProperty.call(o2, k2)) ar[ar.length] = k2;
+          return ar;
+        };
+        return ownKeys(o);
+      };
+      return function(mod) {
+        if (mod && mod.__esModule) return mod;
+        var result = {};
+        if (mod != null) {
+          for (var k2 = ownKeys(mod), i = 0; i < k2.length; i++) if (k2[i] !== "default") __createBinding(result, mod, k2[i]);
+        }
+        __setModuleDefault(result, mod);
+        return result;
+      };
+    })();
+    Object.defineProperty(exports, "__esModule", { value: true });
+    exports.proxyFor = proxyFor2;
+    exports.connectTls = connectTls2;
+    var http = __importStar(__require("node:http"));
+    var https2 = __importStar(__require("node:https"));
+    var net2 = __importStar(__require("node:net"));
+    var tls = __importStar(__require("node:tls"));
+    var CONNECT_TIMEOUT_MS = 5e3;
+    function proxyFor2(host, port) {
+      const env = (name) => process.env[name.toLowerCase()] || process.env[name] || "";
+      const value = env("HTTPS_PROXY") || env("ALL_PROXY");
+      if (!value)
+        return null;
+      const direct = env("NO_PROXY").split(/[\s,]+/).some((entry) => {
+        const [, name = "", only] = /^(?:\*?\.)?(.*?)(?::(\d+))?$/.exec(entry.toLowerCase());
+        if (!name || only && Number(only) !== port)
+          return false;
+        return name === "*" || host === name || host.endsWith(`.${name}`);
+      });
+      if (direct)
+        return null;
+      try {
+        const written = value.includes("://") ? value : `http://${value}`;
+        const url2 = new URL(written.replace(/(?<=:\/\/).*(?=@)/, (login) => login.replace(/[#/?]/g, encodeURIComponent)));
+        return /^(https?|socks|socks5h?):$/.test(url2.protocol) ? url2 : null;
+      } catch {
+        return null;
+      }
+    }
+    var proxyHost = (proxy) => proxy.hostname.replace(/^\[|\]$/g, "");
+    function openHttpTunnel(proxy, target) {
+      return new Promise((resolve, reject) => {
+        const auth = [proxy.username, proxy.password].map(decodeURIComponent).join(":");
+        const req = (proxy.protocol === "https:" ? https2 : http).request({
+          host: proxyHost(proxy),
+          port: proxy.port || (proxy.protocol === "https:" ? 443 : 80),
+          method: "CONNECT",
+          path: target,
+          headers: {
+            Host: target,
+            ...auth === ":" ? {} : { "Proxy-Authorization": `Basic ${Buffer.from(auth).toString("base64")}` }
+          },
+          agent: false
+          // with NODE_USE_ENV_PROXY the global agent would go to the proxy through the proxy
+        });
+        req.setTimeout(CONNECT_TIMEOUT_MS, () => req.destroy(new Error("timed out")));
+        req.once("error", reject);
+        const refuse = (res) => {
+          res.destroy();
+          reject(new Error(`HTTP ${res.statusCode}`));
+        };
+        req.once("response", refuse);
+        req.once("connect", (res, socket) => {
+          if (res.statusCode === 200)
+            return resolve(socket);
+          socket.destroy();
+          refuse(res);
+        });
+        req.end();
+      });
+    }
+    async function openSocksTunnel(proxy, host, port) {
+      const [user, password, name] = [decodeURIComponent(proxy.username), decodeURIComponent(proxy.password), host].map((s) => Buffer.from(s));
+      if ([user, password, name].some((b) => b.length > 255))
+        throw new Error("name or password too long for SOCKS5");
+      const field = (b) => [b.length, ...b];
+      const socket = net2.connect({ host: proxyHost(proxy), port: Number(proxy.port) || 1080 });
+      socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(new Error("timed out")));
+      const closed = new Promise((_2, reject) => {
+        socket.on("error", reject);
+        socket.once("close", () => reject(new Error("it closed the connection")));
+      });
+      closed.catch(() => {
+      });
+      let received = Buffer.alloc(0);
+      let wake = () => {
+      };
+      const onData = (chunk) => {
+        received = Buffer.concat([received, chunk]);
+        wake();
+      };
+      socket.on("data", onData);
+      const read = async (n) => {
+        while (received.length < n)
+          await Promise.race([new Promise((resolve) => wake = resolve), closed]);
+        const bytes = received.subarray(0, n);
+        received = received.subarray(n);
+        return bytes;
+      };
+      try {
+        const signIn = user.length > 0;
+        socket.write(Buffer.from(signIn ? [5, 2, 0, 2] : [5, 1, 0]));
+        const [version2, method] = await read(2);
+        if (version2 !== 5)
+          throw new Error("not a SOCKS5 proxy");
+        if (method === 2 && signIn) {
+          socket.write(Buffer.from([1, ...field(user), ...field(password)]));
+          if ((await read(2))[1] !== 0)
+            throw new Error("wrong user and password");
+        } else if (method !== 0) {
+          throw new Error("it wants a user and password");
+        }
+        socket.write(Buffer.from([5, 1, 0, 3, ...field(name), port >> 8, port & 255]));
+        const [, code, , type] = await read(4);
+        if (code !== 0)
+          throw new Error(`SOCKS5 error ${code}`);
+        await read((type === 3 ? (await read(1))[0] : type === 4 ? 16 : 4) + 2);
+        socket.setTimeout(0);
+        socket.off("data", onData);
+        socket.pause();
+        return socket;
+      } catch (err) {
+        socket.destroy();
+        throw err;
+      }
+    }
+    function handshake(options) {
+      return new Promise((resolve, reject) => {
+        const socket = tls.connect(options, () => {
+          socket.setTimeout(0);
+          resolve(socket);
+        });
+        socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(new Error("timed out")));
+        socket.once("error", reject);
+      });
+    }
+    async function connectTls2(host, port, tlsOptions = {}) {
+      const options = { host, port, servername: host, ...tlsOptions };
+      const proxy = proxyFor2(host, port);
+      if (!proxy)
+        return handshake(options);
+      try {
+        const socket = proxy.protocol.startsWith("socks") ? await openSocksTunnel(proxy, host, port) : await openHttpTunnel(proxy, `${host}:${port}`);
+        return await handshake({ ...options, socket });
+      } catch (viaProxy) {
+        return handshake(options).catch((direct) => {
+          throw new Error(`proxy ${proxy.host}: ${viaProxy.message}; direct: ${direct.message}`);
+        });
+      }
+    }
+  }
+});
+
 // ../../packages/device-client-node/dist/relay.js
 var require_relay = __commonJS({
   "../../packages/device-client-node/dist/relay.js"(exports) {
@@ -13143,12 +13327,9 @@ var require_relay = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DropDataIndications = void 0;
     exports.openTlsRelay = openTlsRelay;
-    var http = __importStar(__require("node:http"));
-    var https = __importStar(__require("node:https"));
     var net2 = __importStar(__require("node:net"));
     var node_stream_1 = __require("node:stream");
-    var tls = __importStar(__require("node:tls"));
-    var CONNECT_TIMEOUT_MS = 5e3;
+    var proxy_1 = require_proxy();
     var UNUSED_TIMEOUT_MS = 1e4;
     var DATA_INDICATION = 23;
     var DropDataIndications = class extends node_stream_1.Transform {
@@ -13171,83 +13352,8 @@ var require_relay = __commonJS({
       }
     };
     exports.DropDataIndications = DropDataIndications;
-    function proxyFor(host, port) {
-      const env = (name) => process.env[name.toLowerCase()] || process.env[name] || "";
-      const value = env("HTTPS_PROXY") || env("ALL_PROXY");
-      if (!value)
-        return null;
-      const direct = env("NO_PROXY").split(/[\s,]+/).some((entry) => {
-        const [, name = "", only] = /^(?:\*?\.)?(.*?)(?::(\d+))?$/.exec(entry.toLowerCase());
-        if (!name || only && Number(only) !== port)
-          return false;
-        return name === "*" || host === name || host.endsWith(`.${name}`);
-      });
-      if (direct)
-        return null;
-      try {
-        const url2 = new URL(value.includes("://") ? value : `http://${value}`);
-        return /^https?:$/.test(url2.protocol) ? url2 : null;
-      } catch {
-        return null;
-      }
-    }
-    function openTunnel(proxy, target) {
-      return new Promise((resolve, reject) => {
-        const auth = [proxy.username, proxy.password].map(decodeURIComponent).join(":");
-        const req = (proxy.protocol === "https:" ? https : http).request({
-          host: proxy.hostname.replace(/^\[|\]$/g, ""),
-          port: proxy.port || (proxy.protocol === "https:" ? 443 : 80),
-          method: "CONNECT",
-          path: target,
-          headers: {
-            Host: target,
-            ...auth === ":" ? {} : { "Proxy-Authorization": `Basic ${Buffer.from(auth).toString("base64")}` }
-          },
-          agent: false
-          // with NODE_USE_ENV_PROXY the global agent would go to the proxy through the proxy
-        });
-        req.setTimeout(CONNECT_TIMEOUT_MS, () => req.destroy(new Error("timed out")));
-        req.once("error", reject);
-        const refuse = (res) => {
-          res.destroy();
-          reject(new Error(`HTTP ${res.statusCode}`));
-        };
-        req.once("response", refuse);
-        req.once("connect", (res, socket) => {
-          if (res.statusCode === 200)
-            return resolve(socket);
-          socket.destroy();
-          refuse(res);
-        });
-        req.end();
-      });
-    }
-    function connectTls(options) {
-      return new Promise((resolve, reject) => {
-        const socket = tls.connect(options, () => {
-          socket.setTimeout(0);
-          resolve(socket);
-        });
-        socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(new Error("timed out")));
-        socket.once("error", reject);
-      });
-    }
-    async function connectRelay({ host, port }, tlsOptions) {
-      const options = { host, port, servername: host, ...tlsOptions };
-      const proxy = proxyFor(host, port);
-      if (!proxy)
-        return connectTls(options);
-      try {
-        const socket = await openTunnel(proxy, `${host}:${port}`);
-        return await connectTls({ ...options, socket });
-      } catch (viaProxy) {
-        return connectTls(options).catch((direct) => {
-          throw new Error(`proxy ${proxy.host}: ${viaProxy.message}; direct: ${direct.message}`);
-        });
-      }
-    }
     async function openTlsRelay(server, tlsOptions = {}) {
-      const remote = await connectRelay(server, tlsOptions);
+      const remote = await (0, proxy_1.connectTls)(server.host, server.port, tlsOptions);
       remote.setNoDelay(true);
       const listener = net2.createServer((local) => {
         clearTimeout(unused);
@@ -14480,7 +14586,7 @@ var require_dist2 = __commonJS({
       for (var p2 in m2) if (p2 !== "default" && !Object.prototype.hasOwnProperty.call(exports2, p2)) __createBinding(exports2, m2, p2);
     };
     Object.defineProperty(exports, "__esModule", { value: true });
-    exports.CLIENT_PACKAGE = void 0;
+    exports.proxyFor = exports.connectTls = exports.CLIENT_PACKAGE = void 0;
     exports.CLIENT_PACKAGE = "@poc/device-client-node";
     __exportStar(require_emitter(), exports);
     __exportStar(require_protocol(), exports);
@@ -14489,6 +14595,13 @@ var require_dist2 = __commonJS({
     __exportStar(require_videoPipeline(), exports);
     __exportStar(require_signaling2(), exports);
     __exportStar(require_client(), exports);
+    var proxy_1 = require_proxy();
+    Object.defineProperty(exports, "connectTls", { enumerable: true, get: function() {
+      return proxy_1.connectTls;
+    } });
+    Object.defineProperty(exports, "proxyFor", { enumerable: true, get: function() {
+      return proxy_1.proxyFor;
+    } });
   }
 });
 
@@ -18010,7 +18123,7 @@ var require_schemes = __commonJS({
         serialize: httpSerialize
       }
     );
-    var https = (
+    var https2 = (
       /** @type {SchemeHandler} */
       {
         scheme: "https",
@@ -18059,7 +18172,7 @@ var require_schemes = __commonJS({
       /** @type {Record<SchemeName, SchemeHandler>} */
       {
         http,
-        https,
+        https: https2,
         ws,
         wss,
         urn,
@@ -24932,17 +25045,17 @@ var CompleteRequestSchema = RequestSchema.extend({
   method: literal("completion/complete"),
   params: CompleteRequestParamsSchema
 });
-function assertCompleteRequestPrompt(request) {
-  if (request.params.ref.type !== "ref/prompt") {
-    throw new TypeError(`Expected CompleteRequestPrompt, but got ${request.params.ref.type}`);
+function assertCompleteRequestPrompt(request2) {
+  if (request2.params.ref.type !== "ref/prompt") {
+    throw new TypeError(`Expected CompleteRequestPrompt, but got ${request2.params.ref.type}`);
   }
-  void request;
+  void request2;
 }
-function assertCompleteRequestResourceTemplate(request) {
-  if (request.params.ref.type !== "ref/resource") {
-    throw new TypeError(`Expected CompleteRequestResourceTemplate, but got ${request.params.ref.type}`);
+function assertCompleteRequestResourceTemplate(request2) {
+  if (request2.params.ref.type !== "ref/resource") {
+    throw new TypeError(`Expected CompleteRequestResourceTemplate, but got ${request2.params.ref.type}`);
   }
-  void request;
+  void request2;
 }
 var CompleteResultSchema = ResultSchema.extend({
   completion: looseObject({
@@ -25198,6 +25311,36 @@ import { spawn } from "node:child_process";
 import { existsSync as existsSync2, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, hostname as hostname2 } from "node:os";
 import { join } from "node:path";
+
+// src/backendFetch.ts
+var import_device_client_node = __toESM(require_dist2(), 1);
+import * as https from "node:https";
+var ANSWER_TIMEOUT_MS = 3e5;
+async function backendFetch(url2, init = {}) {
+  const { protocol, hostname: hostname4, port } = new URL(url2);
+  const viaSocks = protocol === "https:" && (0, import_device_client_node.proxyFor)(hostname4, Number(port) || 443)?.protocol.startsWith("socks");
+  if (!viaSocks) return fetch(url2, init);
+  const socket = await (0, import_device_client_node.connectTls)(hostname4, Number(port) || 443);
+  return new Promise((resolve, reject) => {
+    const options = { method: init.method, headers: init.headers, createConnection: () => socket, defaultPort: 443 };
+    const req = https.request(url2, options, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("error", reject);
+      res.on("end", () => {
+        const body = chunks.length > 0 ? Buffer.concat(chunks) : null;
+        try {
+          resolve(new Response(body, { status: res.statusCode, headers: { "Content-Type": res.headers["content-type"] ?? "" } }));
+        } catch (err) {
+          reject(err);
+        }
+      });
+    });
+    req.setTimeout(ANSWER_TIMEOUT_MS, () => req.destroy(new Error("timed out")));
+    req.on("error", reject);
+    req.end(init.body);
+  });
+}
 
 // src/config.ts
 var import_device_protocol = __toESM(require_dist(), 1);
@@ -25468,7 +25611,7 @@ var BrowserLogin = class {
     this.dir = opts.dir ?? defaultCredentialsDir();
     this.credPath = join(this.dir, `mcp-${opts.env}.json`);
     this.pendingPath = join(this.dir, `mcp-${opts.env}.pending.json`);
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.fetchImpl = opts.fetchImpl ?? backendFetch;
     this.open = opts.openBrowser ?? openBrowser;
     this.sleep = opts.sleep ?? defaultSleep;
     this.now = opts.now ?? Date.now;
@@ -30405,7 +30548,7 @@ var coerce = {
 var NEVER2 = INVALID;
 
 // src/connection.ts
-var import_device_client_node = __toESM(require_dist2(), 1);
+var import_device_client_node2 = __toESM(require_dist2(), 1);
 import { AsyncLocalStorage } from "node:async_hooks";
 
 // src/signaling.ts
@@ -30441,7 +30584,7 @@ var SignalingClient = class {
   constructor(opts) {
     this.auth = opts.auth ?? new StaticToken(opts.token ?? "");
     this.apiBase = opts.apiBase;
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.fetchImpl = opts.fetchImpl ?? backendFetch;
     this.sleep = opts.sleep ?? defaultSleep2;
   }
   async call(path2, init, retried = false) {
@@ -31015,7 +31158,7 @@ async function closeClient(client) {
 }
 function defaultCreateClient(deviceId, exchangeSdp, localSocket, getRelay) {
   if (localSocket) {
-    return new import_device_client_node.DeviceClient({
+    return new import_device_client_node2.DeviceClient({
       deviceId,
       getToken: async () => null,
       video: false,
@@ -31023,7 +31166,7 @@ function defaultCreateClient(deviceId, exchangeSdp, localSocket, getRelay) {
       localSocket
     });
   }
-  return new import_device_client_node.DeviceClient({
+  return new import_device_client_node2.DeviceClient({
     deviceId,
     // Never used: exchangeSdp is injected, so no Firebase idToken is involved.
     getToken: async () => null,
@@ -31095,7 +31238,7 @@ var GuideClient = class {
   constructor(opts) {
     this.auth = opts.auth ?? new StaticToken(opts.token ?? "");
     this.apiBase = opts.apiBase;
-    this.fetchImpl = opts.fetchImpl ?? fetch;
+    this.fetchImpl = opts.fetchImpl ?? backendFetch;
   }
   async call(path2, body, retried = false) {
     const token = await this.auth.get();
@@ -33184,8 +33327,8 @@ var Protocol = class {
     this._taskStore = _options?.taskStore;
     this._taskMessageQueue = _options?.taskMessageQueue;
     if (this._taskStore) {
-      this.setRequestHandler(GetTaskRequestSchema, async (request, extra) => {
-        const task = await this._taskStore.getTask(request.params.taskId, extra.sessionId);
+      this.setRequestHandler(GetTaskRequestSchema, async (request2, extra) => {
+        const task = await this._taskStore.getTask(request2.params.taskId, extra.sessionId);
         if (!task) {
           throw new McpError(ErrorCode.InvalidParams, "Failed to retrieve task: Task not found");
         }
@@ -33193,9 +33336,9 @@ var Protocol = class {
           ...task
         };
       });
-      this.setRequestHandler(GetTaskPayloadRequestSchema, async (request, extra) => {
+      this.setRequestHandler(GetTaskPayloadRequestSchema, async (request2, extra) => {
         const handleTaskResult = async () => {
-          const taskId = request.params.taskId;
+          const taskId = request2.params.taskId;
           if (this._taskMessageQueue) {
             let queuedMessage;
             while (queuedMessage = await this._taskMessageQueue.dequeue(taskId, extra.sessionId)) {
@@ -33246,9 +33389,9 @@ var Protocol = class {
         };
         return await handleTaskResult();
       });
-      this.setRequestHandler(ListTasksRequestSchema, async (request, extra) => {
+      this.setRequestHandler(ListTasksRequestSchema, async (request2, extra) => {
         try {
-          const { tasks, nextCursor } = await this._taskStore.listTasks(request.params?.cursor, extra.sessionId);
+          const { tasks, nextCursor } = await this._taskStore.listTasks(request2.params?.cursor, extra.sessionId);
           return {
             tasks,
             nextCursor,
@@ -33258,20 +33401,20 @@ var Protocol = class {
           throw new McpError(ErrorCode.InvalidParams, `Failed to list tasks: ${error40 instanceof Error ? error40.message : String(error40)}`);
         }
       });
-      this.setRequestHandler(CancelTaskRequestSchema, async (request, extra) => {
+      this.setRequestHandler(CancelTaskRequestSchema, async (request2, extra) => {
         try {
-          const task = await this._taskStore.getTask(request.params.taskId, extra.sessionId);
+          const task = await this._taskStore.getTask(request2.params.taskId, extra.sessionId);
           if (!task) {
-            throw new McpError(ErrorCode.InvalidParams, `Task not found: ${request.params.taskId}`);
+            throw new McpError(ErrorCode.InvalidParams, `Task not found: ${request2.params.taskId}`);
           }
           if (isTerminal(task.status)) {
             throw new McpError(ErrorCode.InvalidParams, `Cannot cancel task in terminal status: ${task.status}`);
           }
-          await this._taskStore.updateTaskStatus(request.params.taskId, "cancelled", "Client cancelled task execution.", extra.sessionId);
-          this._clearTaskQueue(request.params.taskId);
-          const cancelledTask = await this._taskStore.getTask(request.params.taskId, extra.sessionId);
+          await this._taskStore.updateTaskStatus(request2.params.taskId, "cancelled", "Client cancelled task execution.", extra.sessionId);
+          this._clearTaskQueue(request2.params.taskId);
+          const cancelledTask = await this._taskStore.getTask(request2.params.taskId, extra.sessionId);
           if (!cancelledTask) {
-            throw new McpError(ErrorCode.InvalidParams, `Task not found after cancellation: ${request.params.taskId}`);
+            throw new McpError(ErrorCode.InvalidParams, `Task not found after cancellation: ${request2.params.taskId}`);
           }
           return {
             _meta: {},
@@ -33392,14 +33535,14 @@ var Protocol = class {
     }
     Promise.resolve().then(() => handler(notification)).catch((error40) => this._onerror(new Error(`Uncaught error in notification handler: ${error40}`)));
   }
-  _onrequest(request, extra) {
-    const handler = this._requestHandlers.get(request.method) ?? this.fallbackRequestHandler;
+  _onrequest(request2, extra) {
+    const handler = this._requestHandlers.get(request2.method) ?? this.fallbackRequestHandler;
     const capturedTransport = this._transport;
-    const relatedTaskId = request.params?._meta?.[RELATED_TASK_META_KEY]?.taskId;
+    const relatedTaskId = request2.params?._meta?.[RELATED_TASK_META_KEY]?.taskId;
     if (handler === void 0) {
       const errorResponse = {
         jsonrpc: "2.0",
-        id: request.id,
+        id: request2.id,
         error: {
           code: ErrorCode.MethodNotFound,
           message: "Method not found"
@@ -33417,17 +33560,17 @@ var Protocol = class {
       return;
     }
     const abortController = new AbortController();
-    this._requestHandlerAbortControllers.set(request.id, abortController);
-    const taskCreationParams = isTaskAugmentedRequestParams(request.params) ? request.params.task : void 0;
-    const taskStore = this._taskStore ? this.requestTaskStore(request, capturedTransport?.sessionId) : void 0;
+    this._requestHandlerAbortControllers.set(request2.id, abortController);
+    const taskCreationParams = isTaskAugmentedRequestParams(request2.params) ? request2.params.task : void 0;
+    const taskStore = this._taskStore ? this.requestTaskStore(request2, capturedTransport?.sessionId) : void 0;
     const fullExtra = {
       signal: abortController.signal,
       sessionId: capturedTransport?.sessionId,
-      _meta: request.params?._meta,
+      _meta: request2.params?._meta,
       sendNotification: async (notification) => {
         if (abortController.signal.aborted)
           return;
-        const notificationOptions = { relatedRequestId: request.id };
+        const notificationOptions = { relatedRequestId: request2.id };
         if (relatedTaskId) {
           notificationOptions.relatedTask = { taskId: relatedTaskId };
         }
@@ -33437,7 +33580,7 @@ var Protocol = class {
         if (abortController.signal.aborted) {
           throw new McpError(ErrorCode.ConnectionClosed, "Request was cancelled");
         }
-        const requestOptions = { ...options, relatedRequestId: request.id };
+        const requestOptions = { ...options, relatedRequestId: request2.id };
         if (relatedTaskId && !requestOptions.relatedTask) {
           requestOptions.relatedTask = { taskId: relatedTaskId };
         }
@@ -33448,7 +33591,7 @@ var Protocol = class {
         return await this.request(r2, resultSchema, requestOptions);
       },
       authInfo: extra?.authInfo,
-      requestId: request.id,
+      requestId: request2.id,
       requestInfo: extra?.requestInfo,
       taskId: relatedTaskId,
       taskStore,
@@ -33458,16 +33601,16 @@ var Protocol = class {
     };
     Promise.resolve().then(() => {
       if (taskCreationParams) {
-        this.assertTaskHandlerCapability(request.method);
+        this.assertTaskHandlerCapability(request2.method);
       }
-    }).then(() => handler(request, fullExtra)).then(async (result) => {
+    }).then(() => handler(request2, fullExtra)).then(async (result) => {
       if (abortController.signal.aborted) {
         return;
       }
       const response = {
         result,
         jsonrpc: "2.0",
-        id: request.id
+        id: request2.id
       };
       if (relatedTaskId && this._taskMessageQueue) {
         await this._enqueueTaskMessage(relatedTaskId, {
@@ -33484,7 +33627,7 @@ var Protocol = class {
       }
       const errorResponse = {
         jsonrpc: "2.0",
-        id: request.id,
+        id: request2.id,
         error: {
           code: Number.isSafeInteger(error40["code"]) ? error40["code"] : ErrorCode.InternalError,
           message: error40.message ?? "Internal error",
@@ -33501,8 +33644,8 @@ var Protocol = class {
         await capturedTransport?.send(errorResponse);
       }
     }).catch((error40) => this._onerror(new Error(`Failed to send response: ${error40}`))).finally(() => {
-      if (this._requestHandlerAbortControllers.get(request.id) === abortController) {
-        this._requestHandlerAbortControllers.delete(request.id);
+      if (this._requestHandlerAbortControllers.get(request2.id) === abortController) {
+        this._requestHandlerAbortControllers.delete(request2.id);
       }
     });
   }
@@ -33606,11 +33749,11 @@ var Protocol = class {
    *
    * @experimental Use `client.experimental.tasks.requestStream()` to access this method.
    */
-  async *requestStream(request, resultSchema, options) {
+  async *requestStream(request2, resultSchema, options) {
     const { task } = options ?? {};
     if (!task) {
       try {
-        const result = await this.request(request, resultSchema, options);
+        const result = await this.request(request2, resultSchema, options);
         yield { type: "result", result };
       } catch (error40) {
         yield {
@@ -33622,7 +33765,7 @@ var Protocol = class {
     }
     let taskId;
     try {
-      const createResult = await this.request(request, CreateTaskResultSchema, options);
+      const createResult = await this.request(request2, CreateTaskResultSchema, options);
       if (createResult.task) {
         taskId = createResult.task.taskId;
         yield { type: "taskCreated", task: createResult.task };
@@ -33670,7 +33813,7 @@ var Protocol = class {
    *
    * Do not use this method to emit notifications! Use notification() instead.
    */
-  request(request, resultSchema, options) {
+  request(request2, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
     return new Promise((resolve, reject) => {
       const earlyReject = (error40) => {
@@ -33682,9 +33825,9 @@ var Protocol = class {
       }
       if (this._options?.enforceStrictCapabilities === true) {
         try {
-          this.assertCapabilityForMethod(request.method);
+          this.assertCapabilityForMethod(request2.method);
           if (task) {
-            this.assertTaskCapability(request.method);
+            this.assertTaskCapability(request2.method);
           }
         } catch (e) {
           earlyReject(e);
@@ -33694,16 +33837,16 @@ var Protocol = class {
       options?.signal?.throwIfAborted();
       const messageId = this._requestMessageId++;
       const jsonrpcRequest = {
-        ...request,
+        ...request2,
         jsonrpc: "2.0",
         id: messageId
       };
       if (options?.onprogress) {
         this._progressHandlers.set(messageId, options.onprogress);
         jsonrpcRequest.params = {
-          ...request.params,
+          ...request2.params,
           _meta: {
-            ...request.params?._meta || {},
+            ...request2.params?._meta || {},
             progressToken: messageId
           }
         };
@@ -33907,8 +34050,8 @@ var Protocol = class {
   setRequestHandler(requestSchema, handler) {
     const method = getMethodLiteral(requestSchema);
     this.assertRequestHandlerCapability(method);
-    this._requestHandlers.set(method, (request, extra) => {
-      const parsed = parseWithCompat(requestSchema, request);
+    this._requestHandlers.set(method, (request2, extra) => {
+      const parsed = parseWithCompat(requestSchema, request2);
       return Promise.resolve(handler(parsed, extra));
     });
   }
@@ -34023,19 +34166,19 @@ var Protocol = class {
       }, { once: true });
     });
   }
-  requestTaskStore(request, sessionId) {
+  requestTaskStore(request2, sessionId) {
     const taskStore = this._taskStore;
     if (!taskStore) {
       throw new Error("No task store configured");
     }
     return {
       createTask: async (taskParams) => {
-        if (!request) {
+        if (!request2) {
           throw new Error("No request provided");
         }
-        return await taskStore.createTask(taskParams, request.id, {
-          method: request.method,
-          params: request.params
+        return await taskStore.createTask(taskParams, request2.id, {
+          method: request2.method,
+          params: request2.params
         }, sessionId);
       },
       getTask: async (taskId) => {
@@ -34196,8 +34339,8 @@ var ExperimentalServerTasks = class {
    *
    * @experimental
    */
-  requestStream(request, resultSchema, options) {
-    return this._server.requestStream(request, resultSchema, options);
+  requestStream(request2, resultSchema, options) {
+    return this._server.requestStream(request2, resultSchema, options);
   }
   /**
    * Sends a sampling request and returns an AsyncGenerator that yields response messages.
@@ -34442,12 +34585,12 @@ var Server = class extends Protocol {
     this._capabilities = options?.capabilities ?? {};
     this._instructions = options?.instructions;
     this._jsonSchemaValidator = options?.jsonSchemaValidator ?? new AjvJsonSchemaValidator();
-    this.setRequestHandler(InitializeRequestSchema, (request) => this._oninitialize(request));
+    this.setRequestHandler(InitializeRequestSchema, (request2) => this._oninitialize(request2));
     this.setNotificationHandler(InitializedNotificationSchema, () => this.oninitialized?.());
     if (this._capabilities.logging) {
-      this.setRequestHandler(SetLevelRequestSchema, async (request, extra) => {
+      this.setRequestHandler(SetLevelRequestSchema, async (request2, extra) => {
         const transportSessionId = extra.sessionId || extra.requestInfo?.headers["mcp-session-id"] || void 0;
-        const { level } = request.params;
+        const { level } = request2.params;
         const parseResult = LoggingLevelSchema.safeParse(level);
         if (parseResult.success) {
           this._loggingLevels.set(transportSessionId, parseResult.data);
@@ -34497,14 +34640,14 @@ var Server = class extends Protocol {
     }
     const method = methodValue;
     if (method === "tools/call") {
-      const wrappedHandler = async (request, extra) => {
-        const validatedRequest = safeParse3(CallToolRequestSchema, request);
+      const wrappedHandler = async (request2, extra) => {
+        const validatedRequest = safeParse3(CallToolRequestSchema, request2);
         if (!validatedRequest.success) {
           const errorMessage = validatedRequest.error instanceof Error ? validatedRequest.error.message : String(validatedRequest.error);
           throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call request: ${errorMessage}`);
         }
         const { params } = validatedRequest.data;
-        const result = await Promise.resolve(handler(request, extra));
+        const result = await Promise.resolve(handler(request2, extra));
         if (params.task) {
           const taskValidationResult = safeParse3(CreateTaskResultSchema, result);
           if (!taskValidationResult.success) {
@@ -34635,10 +34778,10 @@ var Server = class extends Protocol {
     }
     assertToolsCallTaskCapability(this._capabilities.tasks?.requests, method, "Server");
   }
-  async _oninitialize(request) {
-    const requestedVersion = request.params.protocolVersion;
-    this._clientCapabilities = request.params.capabilities;
-    this._clientVersion = request.params.clientInfo;
+  async _oninitialize(request2) {
+    const requestedVersion = request2.params.protocolVersion;
+    this._clientCapabilities = request2.params.capabilities;
+    this._clientVersion = request2.params.clientInfo;
     const protocolVersion = SUPPORTED_PROTOCOL_VERSIONS.includes(requestedVersion) ? requestedVersion : LATEST_PROTOCOL_VERSION;
     return {
       protocolVersion,
@@ -34965,33 +35108,33 @@ var McpServer = class {
         return toolDefinition;
       })
     }));
-    this.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    this.server.setRequestHandler(CallToolRequestSchema, async (request2, extra) => {
       try {
-        const tool = this._registeredTools[request.params.name];
+        const tool = this._registeredTools[request2.params.name];
         if (!tool) {
-          throw new McpError(ErrorCode.InvalidParams, `Tool ${request.params.name} not found`);
+          throw new McpError(ErrorCode.InvalidParams, `Tool ${request2.params.name} not found`);
         }
         if (!tool.enabled) {
-          throw new McpError(ErrorCode.InvalidParams, `Tool ${request.params.name} disabled`);
+          throw new McpError(ErrorCode.InvalidParams, `Tool ${request2.params.name} disabled`);
         }
-        const isTaskRequest = !!request.params.task;
+        const isTaskRequest = !!request2.params.task;
         const taskSupport = tool.execution?.taskSupport;
         const isTaskHandler = "createTask" in tool.handler;
         if ((taskSupport === "required" || taskSupport === "optional") && !isTaskHandler) {
-          throw new McpError(ErrorCode.InternalError, `Tool ${request.params.name} has taskSupport '${taskSupport}' but was not registered with registerToolTask`);
+          throw new McpError(ErrorCode.InternalError, `Tool ${request2.params.name} has taskSupport '${taskSupport}' but was not registered with registerToolTask`);
         }
         if (taskSupport === "required" && !isTaskRequest) {
-          throw new McpError(ErrorCode.MethodNotFound, `Tool ${request.params.name} requires task augmentation (taskSupport: 'required')`);
+          throw new McpError(ErrorCode.MethodNotFound, `Tool ${request2.params.name} requires task augmentation (taskSupport: 'required')`);
         }
         if (taskSupport === "optional" && !isTaskRequest && isTaskHandler) {
-          return await this.handleAutomaticTaskPolling(tool, request, extra);
+          return await this.handleAutomaticTaskPolling(tool, request2, extra);
         }
-        const args = await this.validateToolInput(tool, request.params.arguments, request.params.name);
+        const args = await this.validateToolInput(tool, request2.params.arguments, request2.params.name);
         const result = await this.executeToolHandler(tool, args, extra);
         if (isTaskRequest) {
           return result;
         }
-        await this.validateToolOutput(tool, result, request.params.name);
+        await this.validateToolOutput(tool, result, request2.params.name);
         return result;
       } catch (error40) {
         if (error40 instanceof McpError) {
@@ -35092,11 +35235,11 @@ var McpServer = class {
   /**
    * Handles automatic task polling for tools with taskSupport 'optional'.
    */
-  async handleAutomaticTaskPolling(tool, request, extra) {
+  async handleAutomaticTaskPolling(tool, request2, extra) {
     if (!extra.taskStore) {
       throw new Error("No task store provided for task-capable tool.");
     }
-    const args = await this.validateToolInput(tool, request.params.arguments, request.params.name);
+    const args = await this.validateToolInput(tool, request2.params.arguments, request2.params.name);
     const handler = tool.handler;
     const taskExtra = { ...extra, taskStore: extra.taskStore };
     const createTaskResult = args ? await Promise.resolve(handler.createTask(args, taskExtra)) : (
@@ -35124,21 +35267,21 @@ var McpServer = class {
     this.server.registerCapabilities({
       completions: {}
     });
-    this.server.setRequestHandler(CompleteRequestSchema, async (request) => {
-      switch (request.params.ref.type) {
+    this.server.setRequestHandler(CompleteRequestSchema, async (request2) => {
+      switch (request2.params.ref.type) {
         case "ref/prompt":
-          assertCompleteRequestPrompt(request);
-          return this.handlePromptCompletion(request, request.params.ref);
+          assertCompleteRequestPrompt(request2);
+          return this.handlePromptCompletion(request2, request2.params.ref);
         case "ref/resource":
-          assertCompleteRequestResourceTemplate(request);
-          return this.handleResourceCompletion(request, request.params.ref);
+          assertCompleteRequestResourceTemplate(request2);
+          return this.handleResourceCompletion(request2, request2.params.ref);
         default:
-          throw new McpError(ErrorCode.InvalidParams, `Invalid completion reference: ${request.params.ref}`);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid completion reference: ${request2.params.ref}`);
       }
     });
     this._completionHandlerInitialized = true;
   }
-  async handlePromptCompletion(request, ref) {
+  async handlePromptCompletion(request2, ref) {
     const prompt = this._registeredPrompts[ref.name];
     if (!prompt) {
       throw new McpError(ErrorCode.InvalidParams, `Prompt ${ref.name} not found`);
@@ -35150,7 +35293,7 @@ var McpServer = class {
       return EMPTY_COMPLETION_RESULT;
     }
     const promptShape = getObjectShape(prompt.argsSchema);
-    const field = promptShape?.[request.params.argument.name];
+    const field = promptShape?.[request2.params.argument.name];
     if (!isCompletable(field)) {
       return EMPTY_COMPLETION_RESULT;
     }
@@ -35158,22 +35301,22 @@ var McpServer = class {
     if (!completer) {
       return EMPTY_COMPLETION_RESULT;
     }
-    const suggestions = await completer(request.params.argument.value, request.params.context);
+    const suggestions = await completer(request2.params.argument.value, request2.params.context);
     return createCompletionResult(suggestions);
   }
-  async handleResourceCompletion(request, ref) {
+  async handleResourceCompletion(request2, ref) {
     const template = Object.values(this._registeredResourceTemplates).find((t) => t.resourceTemplate.uriTemplate.toString() === ref.uri);
     if (!template) {
       if (this._registeredResources[ref.uri]) {
         return EMPTY_COMPLETION_RESULT;
       }
-      throw new McpError(ErrorCode.InvalidParams, `Resource template ${request.params.ref.uri} not found`);
+      throw new McpError(ErrorCode.InvalidParams, `Resource template ${request2.params.ref.uri} not found`);
     }
-    const completer = template.resourceTemplate.completeCallback(request.params.argument.name);
+    const completer = template.resourceTemplate.completeCallback(request2.params.argument.name);
     if (!completer) {
       return EMPTY_COMPLETION_RESULT;
     }
-    const suggestions = await completer(request.params.argument.value, request.params.context);
+    const suggestions = await completer(request2.params.argument.value, request2.params.context);
     return createCompletionResult(suggestions);
   }
   setResourceRequestHandlers() {
@@ -35188,7 +35331,7 @@ var McpServer = class {
         listChanged: true
       }
     });
-    this.server.setRequestHandler(ListResourcesRequestSchema, async (request, extra) => {
+    this.server.setRequestHandler(ListResourcesRequestSchema, async (request2, extra) => {
       const resources = Object.entries(this._registeredResources).filter(([_2, resource]) => resource.enabled).map(([uri, resource]) => ({
         uri,
         name: resource.name,
@@ -35218,8 +35361,8 @@ var McpServer = class {
       }));
       return { resourceTemplates };
     });
-    this.server.setRequestHandler(ReadResourceRequestSchema, async (request, extra) => {
-      const uri = new URL(request.params.uri);
+    this.server.setRequestHandler(ReadResourceRequestSchema, async (request2, extra) => {
+      const uri = new URL(request2.params.uri);
       const resource = this._registeredResources[uri.toString()];
       if (resource) {
         if (!resource.enabled) {
@@ -35258,21 +35401,21 @@ var McpServer = class {
         };
       })
     }));
-    this.server.setRequestHandler(GetPromptRequestSchema, async (request, extra) => {
-      const prompt = this._registeredPrompts[request.params.name];
+    this.server.setRequestHandler(GetPromptRequestSchema, async (request2, extra) => {
+      const prompt = this._registeredPrompts[request2.params.name];
       if (!prompt) {
-        throw new McpError(ErrorCode.InvalidParams, `Prompt ${request.params.name} not found`);
+        throw new McpError(ErrorCode.InvalidParams, `Prompt ${request2.params.name} not found`);
       }
       if (!prompt.enabled) {
-        throw new McpError(ErrorCode.InvalidParams, `Prompt ${request.params.name} disabled`);
+        throw new McpError(ErrorCode.InvalidParams, `Prompt ${request2.params.name} disabled`);
       }
       if (prompt.argsSchema) {
         const argsObj = normalizeObjectSchema(prompt.argsSchema);
-        const parseResult = await safeParseAsync3(argsObj, request.params.arguments);
+        const parseResult = await safeParseAsync3(argsObj, request2.params.arguments);
         if (!parseResult.success) {
           const error40 = "error" in parseResult ? parseResult.error : "Unknown error";
           const errorMessage = getParseErrorMessage(error40);
-          throw new McpError(ErrorCode.InvalidParams, `Invalid arguments for prompt ${request.params.name}: ${errorMessage}`);
+          throw new McpError(ErrorCode.InvalidParams, `Invalid arguments for prompt ${request2.params.name}: ${errorMessage}`);
         }
         const args = parseResult.data;
         const cb = prompt.callback;
@@ -36451,7 +36594,7 @@ function readAdbPublicKey() {
 }
 
 // src/tools/adb.ts
-var import_device_client_node2 = __toESM(require_dist2(), 1);
+var import_device_client_node3 = __toESM(require_dist2(), 1);
 function registerAdbTools(ctx) {
   const { server, connection, config: config2 } = ctx;
   if (config2.localSocket) return;
@@ -36472,7 +36615,7 @@ function registerAdbTools(ctx) {
     wrapTool(ctx, "adb_connect", async (args) => {
       const deviceId = await connection.resolveDeviceId(args.device_id);
       const port = await ctx.adb.open(deviceId, args.port).catch((err) => {
-        if (!(err instanceof import_device_client_node2.AdbNoReplyError)) throw err;
+        if (!(err instanceof import_device_client_node3.AdbNoReplyError)) throw err;
         throw new Error(
           "The phone did not answer. Either its software is older than adb support (it updates by itself when nobody is using the phone; restart_device also works), or the phone is only shared with you: adb is for its owner and admins."
         );
@@ -36498,7 +36641,7 @@ function registerAdbTools(ctx) {
 }
 
 // src/tools/admin.ts
-var import_device_client_node3 = __toESM(require_dist2(), 1);
+var import_device_client_node4 = __toESM(require_dist2(), 1);
 function tokenIsAdmin(token) {
   const info = inspectToken(token);
   return info.wellFormed && !info.expired && info.admin && !info.readonly;
@@ -36526,7 +36669,7 @@ function registerAdminTools(ctx) {
       try {
         r2 = await client.shell.exec(args.command, { timeoutSec: args.timeout_sec });
       } catch (err) {
-        if (err instanceof import_device_client_node3.ShellNoReplyError) {
+        if (err instanceof import_device_client_node4.ShellNoReplyError) {
           throw new Error(
             "The device did not answer. Either its go-service is older than the shell command, or this connection was opened before you became a site admin \u2014 the device only grants shell to connections the backend signed for an admin."
           );
@@ -37910,7 +38053,7 @@ function registerScriptTools(ctx) {
 
 // src/server.ts
 var SERVER_NAME = "cloudphonego";
-var SERVER_VERSION = "0.6.1";
+var SERVER_VERSION = "0.6.2";
 var CORE_TOOLS = /* @__PURE__ */ new Set([
   "screenshot",
   "get_screen_size",

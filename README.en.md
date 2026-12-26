@@ -240,10 +240,10 @@ Start with `get_connection_status`, then `get_logs`.
 | `[device_not_running] Device … is stop.` | Start the device from the dashboard first. |
 | `[scope_denied] This token does not allow … operations.` | The token was created without that permission. Create a new one with it checked. |
 | `[device_not_found] Device … does not exist or is not yours.` | Wrong device id, or the token is scoped to a different device. Run `list_devices`. |
-| `[network] Cannot reach the CloudPhone Go backend` | No internet, or a proxy is blocking `*.cloudfunctions.net`. If the network only lets you out through a proxy, use Node 24 and set `HTTPS_PROXY` and `NODE_USE_ENV_PROXY=1` in the MCP server's `env`. |
+| `[network] Cannot reach the CloudPhone Go backend` | No internet, or a proxy is blocking `*.cloudfunctions.net`. If the network only lets you out through a proxy, set it in the MCP server's `env`: an HTTP proxy needs Node 24, `HTTPS_PROXY=http://host:port` and `NODE_USE_ENV_PROXY=1`; a SOCKS5 proxy needs only `ALL_PROXY=socks5://host:port`. |
 | `Handshake-ready timeout … scrcpy is still starting` | The device accepted the connection but its capture pipeline was still starting. Retry in a few seconds. |
 | `could not establish a peer-to-peer connection` | A restrictive network (corporate VPN, strict firewall) is blocking WebRTC. Update to the latest version: it falls back to a relay over TCP 443 by itself. |
-| `Relay unreachable at …:443` | The network blocks UDP and the relay too. Allow outbound TCP 443 to that host, or run the MCP server on another network. `wrong version number` means an HTTP proxy answered instead of the relay: set `HTTPS_PROXY=http://host:port` in the MCP server's `env` (`NO_PROXY` is respected; SOCKS proxies are not supported). |
+| `Relay unreachable at …:443` | The network blocks UDP and the relay too. Allow outbound TCP 443 to that host, or run the MCP server on another network. `wrong version number` means an HTTP proxy answered instead of the relay: set `HTTPS_PROXY=http://host:port` in the MCP server's `env` (or `ALL_PROXY=socks5://host:port` for SOCKS5; `NO_PROXY` is respected). A proxy is used to get out of the network, not to hide your address: a direct connection is made whenever one is possible. |
 | `Multiple devices are available; pass device_id explicitly.` | Set `--device`, or pass `device_id` per call. |
 | `Another client kept winning the connection handshake` | A browser tab is repeatedly connecting to the same device. Close it and retry. |
 
