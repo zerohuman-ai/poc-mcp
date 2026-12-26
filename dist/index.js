@@ -13143,10 +13143,12 @@ var require_relay = __commonJS({
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DropDataIndications = void 0;
     exports.openTlsRelay = openTlsRelay;
+    var http = __importStar(__require("node:http"));
+    var https = __importStar(__require("node:https"));
     var net2 = __importStar(__require("node:net"));
     var node_stream_1 = __require("node:stream");
     var tls = __importStar(__require("node:tls"));
-    var TLS_CONNECT_TIMEOUT_MS = 5e3;
+    var CONNECT_TIMEOUT_MS = 5e3;
     var UNUSED_TIMEOUT_MS = 1e4;
     var DATA_INDICATION = 23;
     var DropDataIndications = class extends node_stream_1.Transform {
@@ -13169,15 +13171,83 @@ var require_relay = __commonJS({
       }
     };
     exports.DropDataIndications = DropDataIndications;
-    async function openTlsRelay(server, tlsOptions = {}) {
-      const remote = await new Promise((resolve, reject) => {
-        const socket = tls.connect({ host: server.host, port: server.port, servername: server.host, ...tlsOptions }, () => {
+    function proxyFor(host, port) {
+      const env = (name) => process.env[name.toLowerCase()] || process.env[name] || "";
+      const value = env("HTTPS_PROXY") || env("ALL_PROXY");
+      if (!value)
+        return null;
+      const direct = env("NO_PROXY").split(/[\s,]+/).some((entry) => {
+        const [, name = "", only] = /^(?:\*?\.)?(.*?)(?::(\d+))?$/.exec(entry.toLowerCase());
+        if (!name || only && Number(only) !== port)
+          return false;
+        return name === "*" || host === name || host.endsWith(`.${name}`);
+      });
+      if (direct)
+        return null;
+      try {
+        const url2 = new URL(value.includes("://") ? value : `http://${value}`);
+        return /^https?:$/.test(url2.protocol) ? url2 : null;
+      } catch {
+        return null;
+      }
+    }
+    function openTunnel(proxy, target) {
+      return new Promise((resolve, reject) => {
+        const auth = [proxy.username, proxy.password].map(decodeURIComponent).join(":");
+        const req = (proxy.protocol === "https:" ? https : http).request({
+          host: proxy.hostname.replace(/^\[|\]$/g, ""),
+          port: proxy.port || (proxy.protocol === "https:" ? 443 : 80),
+          method: "CONNECT",
+          path: target,
+          headers: {
+            Host: target,
+            ...auth === ":" ? {} : { "Proxy-Authorization": `Basic ${Buffer.from(auth).toString("base64")}` }
+          },
+          agent: false
+          // with NODE_USE_ENV_PROXY the global agent would go to the proxy through the proxy
+        });
+        req.setTimeout(CONNECT_TIMEOUT_MS, () => req.destroy(new Error("timed out")));
+        req.once("error", reject);
+        const refuse = (res) => {
+          res.destroy();
+          reject(new Error(`HTTP ${res.statusCode}`));
+        };
+        req.once("response", refuse);
+        req.once("connect", (res, socket) => {
+          if (res.statusCode === 200)
+            return resolve(socket);
+          socket.destroy();
+          refuse(res);
+        });
+        req.end();
+      });
+    }
+    function connectTls(options) {
+      return new Promise((resolve, reject) => {
+        const socket = tls.connect(options, () => {
           socket.setTimeout(0);
           resolve(socket);
         });
-        socket.setTimeout(TLS_CONNECT_TIMEOUT_MS, () => socket.destroy(new Error("timed out")));
+        socket.setTimeout(CONNECT_TIMEOUT_MS, () => socket.destroy(new Error("timed out")));
         socket.once("error", reject);
       });
+    }
+    async function connectRelay({ host, port }, tlsOptions) {
+      const options = { host, port, servername: host, ...tlsOptions };
+      const proxy = proxyFor(host, port);
+      if (!proxy)
+        return connectTls(options);
+      try {
+        const socket = await openTunnel(proxy, `${host}:${port}`);
+        return await connectTls({ ...options, socket });
+      } catch (viaProxy) {
+        return connectTls(options).catch((direct) => {
+          throw new Error(`proxy ${proxy.host}: ${viaProxy.message}; direct: ${direct.message}`);
+        });
+      }
+    }
+    async function openTlsRelay(server, tlsOptions = {}) {
+      const remote = await connectRelay(server, tlsOptions);
       remote.setNoDelay(true);
       const listener = net2.createServer((local) => {
         clearTimeout(unused);
@@ -30980,7 +31050,7 @@ function decorateConnectError(err) {
   }
   if (/^relay unreachable/i.test(message)) {
     return new Error(
-      `${message} \u2014 this network blocks UDP, and the relay cannot be reached either. Allow outbound TCP 443 to that host, or run the MCP server on another network.`
+      `${message} \u2014 this network blocks UDP, and the relay cannot be reached either. Allow outbound TCP 443 to that host, set HTTPS_PROXY in the MCP server's environment if this network has an HTTP proxy, or run the MCP server on another network.`
     );
   }
   if (/data channel open timeout|ice/i.test(message)) {
@@ -37840,7 +37910,7 @@ function registerScriptTools(ctx) {
 
 // src/server.ts
 var SERVER_NAME = "cloudphonego";
-var SERVER_VERSION = "0.6.0";
+var SERVER_VERSION = "0.6.1";
 var CORE_TOOLS = /* @__PURE__ */ new Set([
   "screenshot",
   "get_screen_size",

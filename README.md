@@ -222,10 +222,10 @@ header。
 | `[device_not_running] Device … is stop.` | 先到 dashboard 把機器開起來。 |
 | `[scope_denied] This token does not allow … operations.` | 產生 token 時沒勾這個權限，重新產生一個並勾上。 |
 | `[device_not_found] Device … does not exist or is not yours.` | deviceId 錯了，或 token 綁的是別台。跑 `list_devices` 確認。 |
-| `[network] Cannot reach the CloudPhone Go backend` | 沒網路，或 proxy 擋了 `*.cloudfunctions.net`。 |
+| `[network] Cannot reach the CloudPhone Go backend` | 沒網路，或 proxy 擋了 `*.cloudfunctions.net`。如果網路只能經過 proxy 出去，用 Node 24，並在 MCP server 的 `env` 設 `HTTPS_PROXY` 和 `NODE_USE_ENV_PROXY=1`。 |
 | `Handshake-ready timeout … scrcpy is still starting` | 機器接受連線了但擷取管線還在啟動。過幾秒重試。 |
 | `could not establish a peer-to-peer connection` | 網路環境太嚴（公司 VPN、嚴格防火牆）擋掉了 WebRTC。更新到最新版，它會自動改走 TCP 443 的中繼。 |
-| `Relay unreachable at …:443` | 網路擋了 UDP，也連不到中繼。放行對那個主機的 TCP 443，或換一個網路跑 MCP server。 |
+| `Relay unreachable at …:443` | 網路擋了 UDP，也連不到中繼。放行對那個主機的 TCP 443，或換一個網路跑 MCP server。出現 `wrong version number` 代表回應的是 HTTP proxy，不是中繼：在 MCP server 的 `env` 設 `HTTPS_PROXY=http://主機:埠`（會看 `NO_PROXY`，不支援 SOCKS）。 |
 | `Multiple devices are available; pass device_id explicitly.` | 設 `--device`，或每次呼叫都帶 `device_id`。 |
 | `Another client kept winning the connection handshake` | 有瀏覽器分頁在反覆連同一台機器。關掉它再試。 |
 
